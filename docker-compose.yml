@@ -1,0 +1,17 @@
+﻿services:
+  db:
+    image: postgres:16
+    container_name: wypozyczalnia
+    environment:
+      POSTGRES_USER: wypozyczalnia
+      POSTGRES_PASSWORD: wypozyczalnia
+      POSTGRES_DB: wypozyczalnia
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+      - ./db/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql
+
+volumes:
+  pgdata:
