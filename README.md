@@ -1,4 +1,4 @@
-# Wypożyczalnia filmów — baza danych + backend (etap 3)
+# Wypożyczalnia filmów (etap 3)
 
 Dimitrije Vlajsević 284164, Jakub Pogorzelski 284179 · Bazy Danych 2026/2027, grupa WT TP 17:05
 
