@@ -34,7 +34,7 @@ def create_token(id_uzytkownik: int, rola: str) -> str:
     return jwt.encode(payload, settings.jwt_secret, algorithm=ALGORITHM)
 
 
-def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> dict:
+def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db, scope="function")) -> dict:
     """Zwraca zalogowanego uzytkownika. Dane sa pobierane z bazy przy kazdym
     zadaniu, wiec zablokowanie konta (is_active = false) dziala od razu."""
     blad = HTTPException(status.HTTP_401_UNAUTHORIZED, "Nieprawidlowy lub wygasly token",

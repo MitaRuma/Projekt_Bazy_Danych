@@ -31,7 +31,7 @@ class Rejestracja(BaseModel):
 
 
 @router.post("/rejestracja", status_code=status.HTTP_201_CREATED)
-def rejestracja(dane: Rejestracja, db: Session = Depends(get_db)):
+def rejestracja(dane: Rejestracja, db: Session = Depends(get_db, scope="function")):
     """Rejestracja klienta. Rola jest zawsze 'klient' - konta pracownikow
     zaklada administrator w bazie, nie da sie ich utworzyc przez API."""
     try:
@@ -51,7 +51,7 @@ def rejestracja(dane: Rejestracja, db: Session = Depends(get_db)):
 
 
 @router.post("/login")
-def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db, scope="function")):
     """Logowanie loginem lub e-mailem. Pole 'username' w formularzu Swaggera."""
     row = db.execute(text("""
         SELECT id_uzytkownik, haslo_hash, rola FROM uzytkownik

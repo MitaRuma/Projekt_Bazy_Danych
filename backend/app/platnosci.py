@@ -25,7 +25,7 @@ class NowaPlatnosc(BaseModel):
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 def rejestruj_platnosc(dane: NowaPlatnosc, pracownik: dict = Depends(require_pracownik),
-                       db: Session = Depends(get_db)):
+                       db: Session = Depends(get_db, scope="function")):
     """Pracownik rejestruje wplate. Kwote wylicza system z bazy (nie przyjmujemy
     jej od klienta), a platnosc jest zawsze pelna - nie ma wplat czesciowych."""
     if dane.id_wypozyczenie is not None:
@@ -74,6 +74,6 @@ def rejestruj_platnosc(dane: NowaPlatnosc, pracownik: dict = Depends(require_pra
 
 
 @router.get("/sprzedaz")
-def sprzedaz_miesieczna(_: dict = Depends(require_pracownik), db: Session = Depends(get_db)):
+def sprzedaz_miesieczna(_: dict = Depends(require_pracownik), db: Session = Depends(get_db, scope="function")):
     """Zestawienie z widoku v_sprzedaz_miesieczna (GROUP BY + HAVING)."""
     return [dict(r) for r in db.execute(text("SELECT * FROM v_sprzedaz_miesieczna")).mappings().all()]

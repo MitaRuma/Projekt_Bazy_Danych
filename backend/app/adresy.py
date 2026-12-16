@@ -9,7 +9,7 @@ router = APIRouter(prefix="/adresy", tags=["adresy"])
 
 
 @router.get("/moje")
-def moje_adresy(user: dict = Depends(require_klient), db: Session = Depends(get_db)):
+def moje_adresy(user: dict = Depends(require_klient), db: Session = Depends(get_db, scope="function")):
     rows = db.execute(text("""SELECT id_adres, ulica, nr_domu, kod_pocztowy, miasto
                               FROM adres WHERE id_uzytkownik = :u AND is_active ORDER BY id_adres"""),
                       {"u": user["id_uzytkownik"]}).mappings().all()

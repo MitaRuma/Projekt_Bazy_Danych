@@ -35,7 +35,7 @@ class NoweWypozyczenie(BaseModel):
 # jesli ktorykolwiek krok sie nie uda, rollback cofa wszystkie zmiany.
 @router.post("", status_code=status.HTTP_201_CREATED)
 def zloz_zamowienie(dane: NoweWypozyczenie, user: dict = Depends(require_klient),
-                    db: Session = Depends(get_db)):
+                    db: Session = Depends(get_db, scope="function")):
     id_uzytkownik = user["id_uzytkownik"]
 
     # 1. adres musi nalezec do tego klienta (walidacja WF.02.1)
@@ -107,7 +107,7 @@ def zloz_zamowienie(dane: NoweWypozyczenie, user: dict = Depends(require_klient)
 
 # lista dla pracownika: zamowienia w toku na gorze, potem zakonczone
 @router.get("")
-def wszystkie_wypozyczenia(_: dict = Depends(require_pracownik), db: Session = Depends(get_db)):
+def wszystkie_wypozyczenia(_: dict = Depends(require_pracownik), db: Session = Depends(get_db, scope="function")):
     rows = db.execute(text("""
         SELECT w.id_wypozyczenie, o.imie || ' ' || o.nazwisko AS klient, f.tytul, fo.nazwa AS format,
                w.sposob_odbioru, w.status, w.termin_zwrotu, w.data_zwrotu,
@@ -127,7 +127,7 @@ def wszystkie_wypozyczenia(_: dict = Depends(require_pracownik), db: Session = D
 
 
 @router.get("/moje")
-def moje_wypozyczenia(user: dict = Depends(require_klient), db: Session = Depends(get_db)):
+def moje_wypozyczenia(user: dict = Depends(require_klient), db: Session = Depends(get_db, scope="function")):
     rows = db.execute(text("""
         SELECT w.id_wypozyczenie, f.tytul, fo.nazwa AS format, w.sposob_odbioru, w.status,
                w.data_wypozyczenia, w.termin_zwrotu, w.data_zwrotu,
@@ -149,7 +149,7 @@ class Zwrot(BaseModel):
 # T4: zwrot nosnika (pracownik)
 @router.post("/{id_wypozyczenie}/zwrot")
 def zwrot_nosnika(id_wypozyczenie: int, dane: Zwrot, _: dict = Depends(require_pracownik),
-                  db: Session = Depends(get_db)):
+                  db: Session = Depends(get_db, scope="function")):
     # 1. zamkniecie wypozyczenia. Warunek statusu w UPDATE sprawia, ze drugi,
     #    rownolegly lub powtorzony zwrot zmieni 0 wierszy i zostanie odrzucony.
     w = db.execute(text("""
@@ -202,7 +202,7 @@ class ZmianaStatusu(BaseModel):
 # Status 'zwrocono' ustawia wylacznie T4 (zwrot), bo wymaga naliczenia kary.
 @router.patch("/{id_wypozyczenie}/status")
 def zmien_status(id_wypozyczenie: int, dane: ZmianaStatusu, _: dict = Depends(require_pracownik),
-                 db: Session = Depends(get_db)):
+                 db: Session = Depends(get_db, scope="function")):
     if dane.status == "wyslano":
         warunek = "status = 'w_przygotowaniu' AND sposob_odbioru = 'kurier'"
     else:

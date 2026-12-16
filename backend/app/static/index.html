@@ -33,7 +33,11 @@
 <div id="klient" class="ukryte">
   <h2>Katalog</h2>
   <p>
-    Szukaj: <input id="fraza" oninput="katalog()">
+    Tytuł: <input id="fraza" oninput="katalog()" size="12">
+    Gatunek: <select id="gatunek" onchange="katalog()"><option value="">dowolny</option></select>
+    Format: <select id="format" onchange="katalog()"><option value="">dowolny</option></select>
+    Osoba: <input id="osoba" oninput="katalog()" size="12">
+    <select id="rola" onchange="katalog()"><option value="">aktor lub reżyser</option><option value="aktor">aktor</option><option value="rezyser">reżyser</option></select>
     <label><input type="checkbox" id="dostepne" onchange="katalog()"> tylko dostępne</label>
     &nbsp; Dni: <input type="number" id="dni" value="3" min="1" max="30">
     Odbiór: <select id="odbior"><option value="punkt">w punkcie</option><option value="kurier">kurier</option></select>
@@ -107,7 +111,8 @@ async function login(u) {
 
 function wyloguj() {
   token = null; rola = null;
-  $("fraza").value = ""; $("dostepne").checked = false;
+  for (const id of ["fraza", "gatunek", "format", "osoba", "rola"]) $(id).value = "";
+  $("dostepne").checked = false;
   try { sessionStorage.removeItem("token"); } catch (e) {}
   $("klient").className = $("pracownik").className = $("sesja").className = "ukryte";
   $("logowanie").className = "";
@@ -123,7 +128,12 @@ async function start() {
     $("klient").className = rola === "klient" ? "" : "ukryte";
     $("pracownik").className = rola === "pracownik" ? "" : "ukryte";
     adres = null;
-    if (rola === "klient") { const a = await api("GET", "/adresy/moje"); adres = a.length ? a[0].id_adres : null; }
+    if (rola === "klient") {
+      const a = await api("GET", "/adresy/moje"); adres = a.length ? a[0].id_adres : null;
+      const lista = (id, dane, klucz) => { $(id).length = 1; dane.forEach(d => $(id).add(new Option(d.nazwa, d[klucz]))); };
+      lista("gatunek", await api("GET", "/gatunki"), "id_gatunek");
+      lista("format", await api("GET", "/formaty"), "id_format");
+    }
     odswiez();
   } catch (e) { wyloguj(); }
 }
@@ -143,6 +153,10 @@ function tabela(id, naglowki, wiersze) {
 async function katalog() {
   const p = new URLSearchParams();
   if ($("fraza").value) p.set("tytul", $("fraza").value);
+  if ($("gatunek").value) p.set("id_gatunek", $("gatunek").value);
+  if ($("format").value) p.set("id_format", $("format").value);
+  if ($("osoba").value) p.set("osoba", $("osoba").value);
+  if ($("rola").value) p.set("rola", $("rola").value);
   if ($("dostepne").checked) p.set("tylko_dostepne", "true");
   try {
     const filmy = await api("GET", "/filmy?" + p);

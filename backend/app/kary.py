@@ -39,13 +39,13 @@ def nalicz_kary(db: Session) -> dict:
 
 
 @router.post("/admin/nalicz-kary")
-def nalicz_kary_endpoint(_: dict = Depends(require_pracownik), db: Session = Depends(get_db)):
+def nalicz_kary_endpoint(_: dict = Depends(require_pracownik), db: Session = Depends(get_db, scope="function")):
     """Reczne uruchomienie T5. To samo wykonuje codziennie harmonogram."""
     return nalicz_kary(db)
 
 
 @router.get("/kary/moje")
-def moje_kary(user: dict = Depends(require_klient), db: Session = Depends(get_db)):
+def moje_kary(user: dict = Depends(require_klient), db: Session = Depends(get_db, scope="function")):
     rows = db.execute(text("""
         SELECT k.id_kara, k.id_wypozyczenie, f.tytul, k.liczba_dni_zwloki, k.kwota, k.status,
                (w.status = 'zwrocono') AS mozna_oplacic

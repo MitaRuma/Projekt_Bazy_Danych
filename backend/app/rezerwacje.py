@@ -28,7 +28,7 @@ class NowaRezerwacja(BaseModel):
 # T3: zapis do kolejki na niedostepny film
 @router.post("", status_code=status.HTTP_201_CREATED)
 def zapisz_do_kolejki(dane: NowaRezerwacja, user: dict = Depends(require_klient),
-                      db: Session = Depends(get_db)):
+                      db: Session = Depends(get_db, scope="function")):
     u = user["id_uzytkownik"]
     if db.execute(text("SELECT 1 FROM film WHERE id_film = :f AND is_active"),
                   {"f": dane.id_film}).first() is None:
@@ -66,7 +66,7 @@ def zapisz_do_kolejki(dane: NowaRezerwacja, user: dict = Depends(require_klient)
 
 
 @router.get("/moje")
-def moje_rezerwacje(user: dict = Depends(require_klient), db: Session = Depends(get_db)):
+def moje_rezerwacje(user: dict = Depends(require_klient), db: Session = Depends(get_db, scope="function")):
     rows = db.execute(text("""
         SELECT r.id_rezerwacja, f.tytul, fo.nazwa AS format, r.status, r.data_rezerwacji,
                k.pozycja AS pozycja_w_kolejce, n.numer_inwentarzowy AS przydzielony_nosnik,
@@ -83,7 +83,7 @@ def moje_rezerwacje(user: dict = Depends(require_klient), db: Session = Depends(
 
 @router.delete("/{id_rezerwacja}")
 def anuluj_rezerwacje(id_rezerwacja: int, user: dict = Depends(require_klient),
-                      db: Session = Depends(get_db)):
+                      db: Session = Depends(get_db, scope="function")):
     """Anulowanie. Jesli rezerwacja miala juz przydzielony nosnik, ten trafia
     do nastepnej osoby w kolejce albo wraca do puli dostepnych."""
     rez = db.execute(text("""SELECT id_nosnik, status FROM rezerwacja
