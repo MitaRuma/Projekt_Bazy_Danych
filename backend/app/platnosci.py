@@ -38,7 +38,7 @@ def rejestruj_platnosc(dane: NowaPlatnosc, pracownik: dict = Depends(require_pra
         if w is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Nie znaleziono wypozyczenia")
         if dane.metoda == "przy_odbiorze" and w["sposob_odbioru"] != "kurier":
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+            raise HTTPException(422,
                                 "Platnosc przy odbiorze dotyczy tylko dostawy kurierem")
         if db.execute(text("SELECT 1 FROM platnosc WHERE id_wypozyczenie = :w"),
                       {"w": dane.id_wypozyczenie}).first():

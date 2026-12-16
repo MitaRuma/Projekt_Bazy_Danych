@@ -45,7 +45,16 @@ def zapisz_do_kolejki(dane: NowaRezerwacja, user: dict = Depends(require_klient)
                   {"f": dane.id_film, "u": u}).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Masz juz aktywna rezerwacje na ten film")
 
-    # sciezka 3b: zwolnil sie egzemplarz - nie ma sensu stac w kolejce
+    # sciezka 3b: klient ma ten film aktualnie u siebie (niezwrocony egzemplarz)
+    if db.execute(text("""SELECT 1 FROM wypozyczenie w
+                          JOIN nosnik n ON n.id_nosnik = w.id_nosnik
+                          WHERE w.id_uzytkownik = :u AND n.id_film = :f
+                            AND w.status <> 'zwrocono' LIMIT 1"""),
+                  {"u": u, "f": dane.id_film}).first():
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "Masz ten film aktualnie wypozyczony - nie mozesz zapisac sie do kolejki")
+
+    # sciezka 3c: zwolnil sie egzemplarz - nie ma sensu stac w kolejce
     if db.execute(text("""SELECT 1 FROM nosnik WHERE id_film = :f AND status = 'dostepny'
                           AND is_active AND stan_techniczny <> 'uszkodzony'
                           AND (CAST(:fo AS int) IS NULL OR id_format = CAST(:fo AS int))"""),

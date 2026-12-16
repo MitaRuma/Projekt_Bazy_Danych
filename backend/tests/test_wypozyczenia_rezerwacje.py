@@ -76,11 +76,15 @@ def test_listy_wypozyczen(client, maria, pracownik):
 
 
 # ---- T3: rezerwacje ------------------------------------------------------
-def test_rezerwacja_i_pozycja_w_kolejce(client, maria):
-    r = client.post("/rezerwacje", json={"id_film": 2}, headers=maria)
+def test_rezerwacja_i_pozycja_w_kolejce(client, jan):
+    r = client.post("/rezerwacje", json={"id_film": 2}, headers=jan)
     assert r.status_code == 201 and r.json()["pozycja_w_kolejce"] == 3
-    assert client.post("/rezerwacje", json={"id_film": 2}, headers=maria).status_code == 409   # duplikat (3a)
+    assert client.post("/rezerwacje", json={"id_film": 2}, headers=jan).status_code == 409   # duplikat (3a)
 
+def test_nie_mozna_rezerwowac_filmu_ktory_sie_ma_u_siebie(client, maria):
+    # Maria ma Pulp Fiction wypozyczone (wyp. 2)
+    r = client.post("/rezerwacje", json={"id_film": 2}, headers=maria)
+    assert r.status_code == 409 and "wypozyczony" in r.json()["detail"]
 
 def test_rezerwacja_niedozwolone_przypadki(client, maria):
     assert client.post("/rezerwacje", json={"id_film": 1}, headers=maria).status_code == 409    # jest wolny egzemplarz (3b)
@@ -88,11 +92,11 @@ def test_rezerwacja_niedozwolone_przypadki(client, maria):
     assert client.post("/rezerwacje", json={"id_film": 2, "id_format": 3}, headers=maria).status_code == 404  # brak formatu
 
 
-def test_anulowanie_rezerwacji(client, maria, tomasz, sql):
-    rid = client.post("/rezerwacje", json={"id_film": 2}, headers=maria).json()["id_rezerwacja"]
+def test_anulowanie_rezerwacji(client, jan, tomasz):
+    rid = client.post("/rezerwacje", json={"id_film": 2}, headers=jan).json()["id_rezerwacja"]
     assert client.delete(f"/rezerwacje/{rid}", headers=tomasz).status_code == 404     # cudza
-    assert client.delete(f"/rezerwacje/{rid}", headers=maria).status_code == 200
-    assert client.delete(f"/rezerwacje/{rid}", headers=maria).status_code == 409      # juz anulowana
+    assert client.delete(f"/rezerwacje/{rid}", headers=jan).status_code == 200
+    assert client.delete(f"/rezerwacje/{rid}", headers=jan).status_code == 409 
 
 
 def test_anulowanie_przydzielonej_zwalnia_nosnik(client, tomasz, sql):
