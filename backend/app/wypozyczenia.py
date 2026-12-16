@@ -221,3 +221,21 @@ def zmien_status(id_wypozyczenie: int, dane: ZmianaStatusu, _: dict = Depends(re
                             f"Niedozwolona zmiana: wypozyczenie ({w['sposob_odbioru']}) ma status '{w['status']}', "
                             f"a nie mozna z niego przejsc na '{dane.status}'")
     return dict(row)
+
+
+class ZwrotPoNumerze(Zwrot):
+    numer_inwentarzowy: str = Field(min_length=1, max_length=50)
+
+
+# T4 (wariant z przypadku uzycia 6.3): pracownik wpisuje numer inwentarzowy nosnika
+@router.post("/zwrot-po-numerze")
+def zwrot_po_numerze(dane: ZwrotPoNumerze, pracownik: dict = Depends(require_pracownik),
+                     db: Session = Depends(get_db, scope="function")):
+    id_w = db.execute(text("""
+        SELECT w.id_wypozyczenie FROM wypozyczenie w JOIN nosnik n ON n.id_nosnik = w.id_nosnik
+        WHERE n.numer_inwentarzowy = :nr AND w.status = 'dostarczono'"""),
+        {"nr": dane.numer_inwentarzowy}).scalar()
+    if id_w is None:  # sciezka alternatywna 2a
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            "Brak wypozyczenia (o statusie 'dostarczono') dla tego numeru inwentarzowego")
+    return zwrot_nosnika(id_w, Zwrot(stan_techniczny=dane.stan_techniczny), pracownik, db)

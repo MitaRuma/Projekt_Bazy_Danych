@@ -8,11 +8,14 @@ from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session
 
 from . import scheduler
+from .admin import router as admin_router
 from .adresy import router as adresy_router
 from .auth import router as auth_router
 from .db import get_db
 from .kary import router as kary_router
 from .katalog import router as katalog_router
+from .oceny import router as oceny_router
+from .pracownik import router as pracownik_router
 from .platnosci import router as platnosci_router
 from .rezerwacje import router as rezerwacje_router
 from .wypozyczenia import router as wypozyczenia_router
@@ -26,9 +29,10 @@ async def lifespan(_: FastAPI):
         sch.shutdown(wait=False)
 
 
-app = FastAPI(title="Wypozyczalnia filmow API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Wypozyczalnia filmow API", version="0.2.0", lifespan=lifespan)
 for r in (auth_router, katalog_router, adresy_router, wypozyczenia_router,
-          rezerwacje_router, kary_router, platnosci_router):
+          rezerwacje_router, kary_router, platnosci_router, admin_router, pracownik_router,
+          oceny_router):
     app.include_router(r)
 
 

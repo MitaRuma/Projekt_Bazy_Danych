@@ -1,6 +1,6 @@
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -82,3 +82,26 @@ def formaty(db: Session = Depends(get_db, scope="function")):
     return [dict(r) for r in db.execute(text(
         """SELECT id_format, nazwa, cena_za_dobe, stawka_kary_za_dobe
            FROM format WHERE is_active ORDER BY id_format""")).mappings().all()]
+
+
+@router.get("/filmy/{id_film}")
+def szczegoly_filmu(id_film: int, db: Session = Depends(get_db, scope="function")):
+    """Karta filmu: opis, gatunki, obsada i dostepnosc w podziale na formaty."""
+    f = db.execute(text("""
+        SELECT f.id_film, f.tytul, f.opis, f.rok_produkcji, d.nazwa AS dystrybutor,
+               (SELECT ROUND(AVG(o.ocena), 2) FROM ocena o WHERE o.id_film = f.id_film) AS srednia_ocena
+        FROM film f JOIN dystrybutor d ON d.id_dystrybutor = f.id_dystrybutor
+        WHERE f.id_film = :f AND f.is_active"""), {"f": id_film}).mappings().first()
+    if f is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Nie ma takiego filmu")
+    gatunki = db.execute(text("""SELECT g.id_gatunek, g.nazwa FROM gatunek_film gf
+                                 JOIN gatunek g ON g.id_gatunek = gf.id_gatunek
+                                 WHERE gf.id_film = :f ORDER BY g.nazwa"""), {"f": id_film}).mappings().all()
+    osoby = db.execute(text("""SELECT o.id_osoba, o.imie, o.nazwisko, ofi.rola FROM osoba_film ofi
+                               JOIN osoba o ON o.id_osoba = ofi.id_osoba
+                               WHERE ofi.id_film = :f ORDER BY ofi.rola, o.nazwisko"""), {"f": id_film}).mappings().all()
+    formaty = db.execute(text("""SELECT id_format, format, cena_za_dobe, liczba_egzemplarzy, dostepne
+                                 FROM v_dostepnosc_filmow WHERE id_film = :f ORDER BY id_format"""),
+                         {"f": id_film}).mappings().all()
+    return {**f, "gatunki": [dict(r) for r in gatunki], "osoby": [dict(r) for r in osoby],
+            "formaty": [dict(r) for r in formaty]}
