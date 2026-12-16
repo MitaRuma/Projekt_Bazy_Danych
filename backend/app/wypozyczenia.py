@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import Literal, Optional
+from typing import Literal, Optional  # noqa
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, model_validator
@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import get_db
-from .security import require_klient
+from .kolejka import zwolnij_nosnik
+from .security import require_klient, require_pracownik
 
 router = APIRouter(prefix="/wypozyczenia", tags=["wypozyczenia"])
 
@@ -118,3 +119,54 @@ def moje_wypozyczenia(user: dict = Depends(require_klient), db: Session = Depend
         ORDER BY w.data_wypozyczenia DESC, w.id_wypozyczenie DESC"""),
         {"u": user["id_uzytkownik"]}).mappings().all()
     return [dict(r) for r in rows]
+
+
+class Zwrot(BaseModel):
+    stan_techniczny: Literal["bardzo_dobry", "dobry", "zadowalajacy", "uszkodzony"]
+
+
+# T4: zwrot nosnika (pracownik)
+@router.post("/{id_wypozyczenie}/zwrot")
+def zwrot_nosnika(id_wypozyczenie: int, dane: Zwrot, _: dict = Depends(require_pracownik),
+                  db: Session = Depends(get_db)):
+    # 1. zamkniecie wypozyczenia. Warunek statusu w UPDATE sprawia, ze drugi,
+    #    rownolegly lub powtorzony zwrot zmieni 0 wierszy i zostanie odrzucony.
+    w = db.execute(text("""
+        UPDATE wypozyczenie SET data_zwrotu = CURRENT_DATE, status = 'zwrocono'
+        WHERE id_wypozyczenie = :w AND status = 'dostarczono'
+        RETURNING id_nosnik, termin_zwrotu, data_zwrotu"""), {"w": id_wypozyczenie}).mappings().first()
+    if w is None:
+        istnieje = db.execute(text("SELECT status FROM wypozyczenie WHERE id_wypozyczenie = :w"),
+                              {"w": id_wypozyczenie}).scalar()
+        if istnieje is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Nie znaleziono wypozyczenia")
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"Zwrot jest mozliwy tylko dla wypozyczen o statusie 'dostarczono' (aktualnie: '{istnieje}')")
+
+    # 2. kara za zwloke: ostateczna kwota nadpisuje te naliczona przez T5,
+    #    ale kar oplaconych i umorzonych nie ruszamy
+    dni_zwloki = (w["data_zwrotu"] - w["termin_zwrotu"]).days
+    kara = None
+    if dni_zwloki > 0:
+        kara = db.execute(text("""
+            INSERT INTO kara (id_wypozyczenie, liczba_dni_zwloki, kwota, status)
+            SELECT :w, :dni, :dni * f.stawka_kary_za_dobe, 'naliczona'
+            FROM nosnik n JOIN format f ON f.id_format = n.id_format
+            WHERE n.id_nosnik = :n
+            ON CONFLICT (id_wypozyczenie) DO UPDATE
+                SET liczba_dni_zwloki = EXCLUDED.liczba_dni_zwloki, kwota = EXCLUDED.kwota
+                WHERE kara.status = 'naliczona'
+            RETURNING id_kara, liczba_dni_zwloki, kwota, status"""),
+            {"w": id_wypozyczenie, "dni": dni_zwloki, "n": w["id_nosnik"]}).mappings().first()
+        if kara is None:  # konflikt, ale kara juz oplacona/umorzona - zostaje bez zmian
+            kara = db.execute(text("SELECT id_kara, liczba_dni_zwloki, kwota, status FROM kara "
+                                   "WHERE id_wypozyczenie = :w"), {"w": id_wypozyczenie}).mappings().first()
+
+    # 3. nosnik: uszkodzony wypada z obiegu, sprawny idzie do kolejki lub do puli
+    id_rez = zwolnij_nosnik(db, w["id_nosnik"], dane.stan_techniczny)
+    nosnik_status = db.execute(text("SELECT status FROM nosnik WHERE id_nosnik = :n"),
+                               {"n": w["id_nosnik"]}).scalar_one()
+
+    return {"id_wypozyczenie": id_wypozyczenie, "data_zwrotu": w["data_zwrotu"],
+            "dni_zwloki": max(dni_zwloki, 0), "kara": dict(kara) if kara else None,
+            "status_nosnika": nosnik_status, "przydzielono_rezerwacji": id_rez}
