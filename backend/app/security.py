@@ -57,3 +57,9 @@ def require_pracownik(user: dict = Depends(get_current_user)) -> dict:
     if user["rola"] != "pracownik":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Operacja dostepna tylko dla pracownika")
     return user
+
+
+def require_klient(user: dict = Depends(get_current_user)) -> dict:
+    if user["rola"] != "klient":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Operacja dostepna tylko dla klienta")
+    return user

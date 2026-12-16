@@ -6,9 +6,11 @@ from sqlalchemy.orm import Session
 
 from .auth import router as auth_router
 from .db import get_db
+from .wypozyczenia import router as wypozyczenia_router
 
 app = FastAPI(title="Wypozyczalnia filmow API", version="0.1.0")
 app.include_router(auth_router)
+app.include_router(wypozyczenia_router)
 
 
 @app.get("/health", tags=["system"])
