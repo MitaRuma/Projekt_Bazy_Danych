@@ -1,18 +1,32 @@
+from contextlib import asynccontextmanager
 from typing import Optional
 
 from fastapi import Depends, FastAPI
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from . import scheduler
 from .auth import router as auth_router
 from .db import get_db
+from .kary import router as kary_router
+from .platnosci import router as platnosci_router
 from .rezerwacje import router as rezerwacje_router
 from .wypozyczenia import router as wypozyczenia_router
 
-app = FastAPI(title="Wypozyczalnia filmow API", version="0.1.0")
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    sch = scheduler.start()  # codzienne naliczanie kar (T5)
+    yield
+    if sch:
+        sch.shutdown(wait=False)
+
+
+app = FastAPI(title="Wypozyczalnia filmow API", version="0.1.0", lifespan=lifespan)
 app.include_router(auth_router)
 app.include_router(wypozyczenia_router)
 app.include_router(rezerwacje_router)
+app.include_router(kary_router)
+app.include_router(platnosci_router)
 
 
 @app.get("/health", tags=["system"])

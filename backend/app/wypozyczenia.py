@@ -170,3 +170,33 @@ def zwrot_nosnika(id_wypozyczenie: int, dane: Zwrot, _: dict = Depends(require_p
     return {"id_wypozyczenie": id_wypozyczenie, "data_zwrotu": w["data_zwrotu"],
             "dni_zwloki": max(dni_zwloki, 0), "kara": dict(kara) if kara else None,
             "status_nosnika": nosnik_status, "przydzielono_rezerwacji": id_rez}
+
+
+class ZmianaStatusu(BaseModel):
+    status: Literal["wyslano", "dostarczono"]
+
+
+# Obieg zamowienia: kurier  w_przygotowaniu -> wyslano -> dostarczono
+#                   punkt   w_przygotowaniu -> dostarczono (wydanie w punkcie)
+# Status 'zwrocono' ustawia wylacznie T4 (zwrot), bo wymaga naliczenia kary.
+@router.patch("/{id_wypozyczenie}/status")
+def zmien_status(id_wypozyczenie: int, dane: ZmianaStatusu, _: dict = Depends(require_pracownik),
+                 db: Session = Depends(get_db)):
+    if dane.status == "wyslano":
+        warunek = "status = 'w_przygotowaniu' AND sposob_odbioru = 'kurier'"
+    else:
+        warunek = ("((status = 'wyslano' AND sposob_odbioru = 'kurier') "
+                   "OR (status = 'w_przygotowaniu' AND sposob_odbioru = 'punkt'))")
+    row = db.execute(text(f"""UPDATE wypozyczenie SET status = :s
+                              WHERE id_wypozyczenie = :w AND {warunek}
+                              RETURNING id_wypozyczenie, status, sposob_odbioru"""),
+                     {"s": dane.status, "w": id_wypozyczenie}).mappings().first()
+    if row is None:
+        w = db.execute(text("SELECT status, sposob_odbioru FROM wypozyczenie WHERE id_wypozyczenie = :w"),
+                       {"w": id_wypozyczenie}).mappings().first()
+        if w is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Nie znaleziono wypozyczenia")
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"Niedozwolona zmiana: wypozyczenie ({w['sposob_odbioru']}) ma status '{w['status']}', "
+                            f"a nie mozna z niego przejsc na '{dane.status}'")
+    return dict(row)
