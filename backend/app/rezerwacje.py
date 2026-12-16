@@ -69,7 +69,8 @@ def zapisz_do_kolejki(dane: NowaRezerwacja, user: dict = Depends(require_klient)
 def moje_rezerwacje(user: dict = Depends(require_klient), db: Session = Depends(get_db)):
     rows = db.execute(text("""
         SELECT r.id_rezerwacja, f.tytul, fo.nazwa AS format, r.status, r.data_rezerwacji,
-               k.pozycja AS pozycja_w_kolejce, n.numer_inwentarzowy AS przydzielony_nosnik
+               k.pozycja AS pozycja_w_kolejce, n.numer_inwentarzowy AS przydzielony_nosnik,
+               r.id_film, n.id_format AS id_format_nosnika
         FROM rezerwacja r
         JOIN film f ON f.id_film = r.id_film
         LEFT JOIN format fo ON fo.id_format = r.id_format

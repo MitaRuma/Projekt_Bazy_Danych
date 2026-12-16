@@ -1,11 +1,14 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Optional
 
 from fastapi import Depends, FastAPI
+from fastapi.responses import FileResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from . import scheduler
+from .adresy import router as adresy_router
 from .auth import router as auth_router
 from .db import get_db
 from .kary import router as kary_router
@@ -23,10 +26,16 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Wypozyczalnia filmow API", version="0.1.0", lifespan=lifespan)
 app.include_router(auth_router)
+app.include_router(adresy_router)
 app.include_router(wypozyczenia_router)
 app.include_router(rezerwacje_router)
 app.include_router(kary_router)
 app.include_router(platnosci_router)
+
+
+@app.get("/", include_in_schema=False)
+def strona_glowna():
+    return FileResponse(Path(__file__).parent / "static" / "index.html")
 
 
 @app.get("/health", tags=["system"])

@@ -105,6 +105,27 @@ def zloz_zamowienie(dane: NoweWypozyczenie, user: dict = Depends(require_klient)
             "do_zaplaty": w["koszt_wypozyczenia"] + w["koszt_dostawy"], "status": "w_przygotowaniu"}
 
 
+# lista dla pracownika: zamowienia w toku na gorze, potem zakonczone
+@router.get("")
+def wszystkie_wypozyczenia(_: dict = Depends(require_pracownik), db: Session = Depends(get_db)):
+    rows = db.execute(text("""
+        SELECT w.id_wypozyczenie, o.imie || ' ' || o.nazwisko AS klient, f.tytul, fo.nazwa AS format,
+               w.sposob_odbioru, w.status, w.termin_zwrotu, w.data_zwrotu,
+               w.koszt_wypozyczenia + w.koszt_dostawy AS do_zaplaty,
+               EXISTS (SELECT 1 FROM platnosc p WHERE p.id_wypozyczenie = w.id_wypozyczenie) AS oplacone,
+               k.id_kara, k.kwota AS kara_kwota, k.status AS kara_status
+        FROM wypozyczenie w
+        JOIN uzytkownik u ON u.id_uzytkownik = w.id_uzytkownik
+        JOIN osoba o ON o.id_osoba = u.id_osoba
+        JOIN nosnik n ON n.id_nosnik = w.id_nosnik
+        JOIN film f ON f.id_film = n.id_film
+        JOIN format fo ON fo.id_format = n.id_format
+        LEFT JOIN kara k ON k.id_wypozyczenie = w.id_wypozyczenie
+        ORDER BY (w.status = 'zwrocono'), w.id_wypozyczenie DESC
+        LIMIT 100""")).mappings().all()
+    return [dict(r) for r in rows]
+
+
 @router.get("/moje")
 def moje_wypozyczenia(user: dict = Depends(require_klient), db: Session = Depends(get_db)):
     rows = db.execute(text("""

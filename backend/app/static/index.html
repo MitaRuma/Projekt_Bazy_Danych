@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Wypożyczalnia filmów</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; max-width: 1100px; }
+  h2 { font-size: 16px; margin: 20px 0 6px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid #999; padding: 3px 6px; text-align: left; vertical-align: top; font-size: 14px; }
+  th { background: #eee; }
+  #komunikat { margin: 8px 0; min-height: 20px; font-weight: bold; }
+  .blad { color: #b00; }
+  .ok { color: #060; }
+  .ukryte { display: none; }
+  input[type=number] { width: 50px; }
+</style>
+</head>
+<body>
+
+<b>Wypożyczalnia filmów</b>
+<span id="logowanie">
+  &nbsp; Zaloguj jako:
+  <button onclick="login('akowalska')">pracownik</button>
+  <button onclick="login('mzielinska')">klient Maria</button>
+  <button onclick="login('tlewandowski')">klient Tomasz</button>
+  <button onclick="login('jwisniewski')">klient Jan (ma karę)</button>
+</span>
+<span id="sesja" class="ukryte"><span id="kto"></span> <button onclick="wyloguj()">wyloguj</button></span>
+
+<div id="komunikat"></div>
+
+<div id="klient" class="ukryte">
+  <h2>Katalog</h2>
+  <p>
+    Szukaj: <input id="fraza" oninput="katalog()">
+    <label><input type="checkbox" id="dostepne" onchange="katalog()"> tylko dostępne</label>
+    &nbsp; Dni: <input type="number" id="dni" value="3" min="1" max="30">
+    Odbiór: <select id="odbior"><option value="punkt">w punkcie</option><option value="kurier">kurier</option></select>
+  </p>
+  <table id="t-katalog"></table>
+
+  <h2>Moje wypożyczenia</h2>
+  <table id="t-moje"></table>
+
+  <h2>Moje rezerwacje</h2>
+  <table id="t-rez"></table>
+
+  <h2>Moje kary</h2>
+  <table id="t-kary"></table>
+</div>
+
+<div id="pracownik" class="ukryte">
+  <h2>Wypożyczenia</h2>
+  <p>
+    Płatność: <select id="metoda"><option value="gotowka">gotówka</option><option value="karta">karta</option><option value="przy_odbiorze">przy odbiorze</option></select>
+    &nbsp; <button onclick="naliczKary()">Nalicz kary</button>
+  </p>
+  <table id="t-wyp"></table>
+
+  <h2>Sprzedaż</h2>
+  <table id="t-sprz"></table>
+</div>
+
+<script>
+let token = null, rola = null, adres = null;
+try { token = sessionStorage.getItem("token"); } catch (e) {}
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const zl = x => Number(x).toFixed(2) + " zł";
+
+function msg(t, blad) { $("komunikat").className = blad ? "blad" : "ok"; $("komunikat").textContent = t; }
+
+async function api(metoda, sciezka, cialo, formularz) {
+  const h = {};
+  if (token) h.Authorization = "Bearer " + token;
+  let body;
+  if (formularz) { body = new URLSearchParams(cialo); }
+  else if (cialo !== undefined) { h["Content-Type"] = "application/json"; body = JSON.stringify(cialo); }
+  const r = await fetch(sciezka, { method: metoda, headers: h, body });
+  const dane = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    let d = dane.detail;
+    if (Array.isArray(d)) d = d.map(x => x.msg).join("; ");
+    const e = new Error(d || ("Błąd " + r.status)); e.status = r.status; throw e;
+  }
+  return dane;
+}
+
+// uruchamia akcję, pokazuje komunikat i odświeża tabele
+async function akcja(f) {
+  try { const t = await f(); if (t) msg(t, false); }
+  catch (e) { msg(e.message, true); if (e.status === 401) wyloguj(); }
+  odswiez();
+}
+
+async function login(u) {
+  try {
+    const r = await api("POST", "/auth/login", { username: u, password: "haslo123" }, true);
+    token = r.access_token;
+    try { sessionStorage.setItem("token", token); } catch (e) {}
+    msg("", false);
+    await start();
+  } catch (e) { msg(e.message, true); }
+}
+
+function wyloguj() {
+  token = null; rola = null;
+  $("fraza").value = ""; $("dostepne").checked = false;
+  try { sessionStorage.removeItem("token"); } catch (e) {}
+  $("klient").className = $("pracownik").className = $("sesja").className = "ukryte";
+  $("logowanie").className = "";
+}
+
+async function start() {
+  if (!token) return;
+  try {
+    const ja = await api("GET", "/auth/ja");
+    rola = ja.rola;
+    $("kto").textContent = ja.login + " (" + ja.rola + ")";
+    $("logowanie").className = "ukryte"; $("sesja").className = "";
+    $("klient").className = rola === "klient" ? "" : "ukryte";
+    $("pracownik").className = rola === "pracownik" ? "" : "ukryte";
+    adres = null;
+    if (rola === "klient") { const a = await api("GET", "/adresy/moje"); adres = a.length ? a[0].id_adres : null; }
+    odswiez();
+  } catch (e) { wyloguj(); }
+}
+
+function odswiez() {
+  if (rola === "klient") { katalog(); moje(); rezerwacje(); kary(); }
+  if (rola === "pracownik") { wypozyczenia(); sprzedaz(); }
+}
+
+function tabela(id, naglowki, wiersze) {
+  $(id).innerHTML = "<tr>" + naglowki.map(n => "<th>" + n + "</th>").join("") + "</tr>" +
+    (wiersze.length ? wiersze.map(w => "<tr>" + w.map(c => "<td>" + c + "</td>").join("") + "</tr>").join("")
+                    : "<tr><td colspan='" + naglowki.length + "'>brak</td></tr>");
+}
+
+/* ---------- klient ---------- */
+async function katalog() {
+  const p = new URLSearchParams();
+  if ($("fraza").value) p.set("tytul", $("fraza").value);
+  if ($("dostepne").checked) p.set("tylko_dostepne", "true");
+  try {
+    const filmy = await api("GET", "/filmy?" + p);
+    tabela("t-katalog", ["Film", "Ocena", "Formaty"], filmy.map(f => [
+      esc(f.tytul) + " (" + f.rok_produkcji + ")",
+      f.srednia_ocena ?? "-",
+      f.formaty.map(x => esc(x.format) + " " + zl(x.cena_za_dobe) + "/dzień, dostępne: " + x.dostepne + " " +
+        (x.dostepne > 0
+          ? `<button onclick="wypozycz(${f.id_film},${x.id_format})">Wypożycz</button>`
+          : `<button onclick="doKolejki(${f.id_film},${x.id_format})">Do kolejki</button>`)).join("<br>")
+    ]));
+  } catch (e) { msg(e.message, true); }
+}
+
+function wypozycz(film, format) {
+  akcja(async () => {
+    const kurier = $("odbior").value === "kurier";
+    if (kurier && !adres) throw new Error("Brak adresu dostawy na koncie");
+    const r = await api("POST", "/wypozyczenia", {
+      id_film: film, id_format: format, liczba_dni: +$("dni").value,
+      sposob_odbioru: $("odbior").value, id_adres: kurier ? adres : null });
+    return "Zamówienie przyjęte. Do zapłaty: " + zl(r.do_zaplaty) + ", zwrot do " + r.termin_zwrotu + ".";
+  });
+}
+
+function doKolejki(film, format) {
+  akcja(async () => {
+    const r = await api("POST", "/rezerwacje", { id_film: film, id_format: format });
+    return "Zapisano do kolejki, pozycja: " + r.pozycja_w_kolejce + ".";
+  });
+}
+
+async function moje() {
+  try {
+    const w = await api("GET", "/wypozyczenia/moje");
+    tabela("t-moje", ["Film", "Format", "Odbiór", "Status", "Zwrot do", "Koszt"], w.map(x => [
+      esc(x.tytul), esc(x.format), x.sposob_odbioru, x.status,
+      x.data_zwrotu ? "zwrócono " + x.data_zwrotu : x.termin_zwrotu, zl(+x.koszt_wypozyczenia + +x.koszt_dostawy)]));
+  } catch (e) {}
+}
+
+async function rezerwacje() {
+  try {
+    const r = await api("GET", "/rezerwacje/moje");
+    tabela("t-rez", ["Film", "Format", "Status", "", ""], r.map(x => [
+      esc(x.tytul), x.format || "dowolny",
+      x.status === "oczekujaca" ? "w kolejce, pozycja " + x.pozycja_w_kolejce
+        : x.status === "przydzielona" ? "przydzielono egzemplarz " + esc(x.przydzielony_nosnik) : x.status,
+      x.status === "przydzielona" ? `<button onclick="wypozycz(${x.id_film},${x.id_format_nosnika})">Wypożycz</button>` : "",
+      ["oczekujaca", "przydzielona"].includes(x.status) ? `<button onclick="anuluj(${x.id_rezerwacja})">Anuluj</button>` : ""]));
+  } catch (e) {}
+}
+
+function anuluj(id) { akcja(async () => { await api("DELETE", "/rezerwacje/" + id); return "Rezerwacja anulowana."; }); }
+
+async function kary() {
+  try {
+    const k = await api("GET", "/kary/moje");
+    tabela("t-kary", ["Film", "Dni zwłoki", "Kwota", "Status"], k.map(x => [
+      esc(x.tytul), x.liczba_dni_zwloki, zl(x.kwota),
+      x.status + (x.status === "naliczona" ? (x.mozna_oplacic ? " (do zapłaty u pracownika)" : " (rośnie do zwrotu)") : "")]));
+  } catch (e) {}
+}
+
+/* ---------- pracownik ---------- */
+async function wypozyczenia() {
+  try {
+    const w = await api("GET", "/wypozyczenia");
+    tabela("t-wyp", ["#", "Klient", "Film", "Odbiór", "Status", "Termin", "Należność", "Kara", "Akcje"], w.map(x => {
+      const a = [];
+      if (x.status === "w_przygotowaniu")
+        a.push(x.sposob_odbioru === "kurier"
+          ? `<button onclick="status(${x.id_wypozyczenie},'wyslano')">Wyślij</button>`
+          : `<button onclick="status(${x.id_wypozyczenie},'dostarczono')">Wydaj</button>`);
+      if (x.status === "wyslano") a.push(`<button onclick="status(${x.id_wypozyczenie},'dostarczono')">Dostarczono</button>`);
+      if (x.status === "dostarczono") {
+        a.push(`<button onclick="zwrot(${x.id_wypozyczenie},'dobry')">Zwrot</button>`);
+        a.push(`<button onclick="zwrot(${x.id_wypozyczenie},'uszkodzony')">Zwrot (uszkodzony)</button>`);
+      }
+      if (!x.oplacone) a.push(`<button onclick="zaplac({id_wypozyczenie:${x.id_wypozyczenie}})">Opłać</button>`);
+      if (x.kara_status === "naliczona" && x.status === "zwrocono")
+        a.push(`<button onclick="zaplac({id_kara:${x.id_kara}})">Opłać karę</button>`);
+      return [x.id_wypozyczenie, esc(x.klient), esc(x.tytul) + " (" + esc(x.format) + ")", x.sposob_odbioru, x.status,
+        x.data_zwrotu ? "zwrócono " + x.data_zwrotu : x.termin_zwrotu,
+        zl(x.do_zaplaty) + (x.oplacone ? " ✓" : ""),
+        x.id_kara ? zl(x.kara_kwota) + " (" + x.kara_status + ")" : "", a.join(" ")];
+    }));
+  } catch (e) {}
+}
+
+function status(id, s) {
+  akcja(async () => { await api("PATCH", "/wypozyczenia/" + id + "/status", { status: s }); return "Status zmieniony: " + s + "."; });
+}
+
+function zwrot(id, stan) {
+  akcja(async () => {
+    const r = await api("POST", "/wypozyczenia/" + id + "/zwrot", { stan_techniczny: stan });
+    let t = "Zwrot przyjęty.";
+    if (r.kara) t += " Kara: " + zl(r.kara.kwota) + " (" + r.dni_zwloki + " dni zwłoki).";
+    if (r.przydzielono_rezerwacji) t += " Egzemplarz przydzielony następnej osobie z kolejki.";
+    if (r.status_nosnika === "uszkodzony") t += " Nośnik wycofany z obiegu (uszkodzony).";
+    return t;
+  });
+}
+
+function zaplac(cel) {
+  akcja(async () => {
+    const r = await api("POST", "/platnosci", { ...cel, metoda: $("metoda").value });
+    return "Zarejestrowano płatność: " + zl(r.kwota) + ".";
+  });
+}
+
+function naliczKary() {
+  akcja(async () => {
+    const r = await api("POST", "/admin/nalicz-kary");
+    return "Kary naliczone: nowe " + r.nowe_kary + ", zaktualizowane " + r.zaktualizowane_kary + ".";
+  });
+}
+
+async function sprzedaz() {
+  try {
+    const s = await api("GET", "/platnosci/sprzedaz");
+    tabela("t-sprz", ["Miesiąc", "Metoda", "Liczba płatności", "Suma"], s.map(x => [x.miesiac.slice(0, 7), x.metoda, x.liczba_platnosci, zl(x.suma)]));
+  } catch (e) {}
+}
+
+start();
+</script>
+</body>
+</html>
