@@ -206,7 +206,9 @@ CREATE TABLE ocena (
 COMMENT ON TABLE ocena IS 'Oceny (1-5) i recenzje filmow';
 
 -- Indeksy na kluczach obcych i polach filtrowanych
-CREATE INDEX idx_film_tytul          ON film (lower(tytul));
+-- ILIKE '%fraza%' (T1) nie uzyje zwyklego B-tree, wiec indeks trigramowy (WNF.01.1)
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX idx_film_tytul_trgm     ON film USING gin (tytul gin_trgm_ops);
 CREATE INDEX idx_film_dystrybutor    ON film (id_dystrybutor);
 CREATE INDEX idx_gatunek_film_gatunek ON gatunek_film (id_gatunek);
 CREATE INDEX idx_osoba_film_osoba    ON osoba_film (id_osoba);
