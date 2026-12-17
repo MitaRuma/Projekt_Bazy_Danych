@@ -25,7 +25,6 @@ def _symuluj(client, h, p, wynik="sukces"):
     return client.post(f"/platnosci/{p}/symuluj", json={"wynik": wynik}, headers=h)
 
 
-# ---- limity ------------------------------------------------------------------
 def test_limit_pieciu_aktywnych_wypozyczen(client, maria):
     # Maria ma juz 1 aktywne wypozyczenie (wyp. 2), wiec moze zamowic jeszcze 4
     ids = []
@@ -39,8 +38,6 @@ def test_limit_pieciu_aktywnych_wypozyczen(client, maria):
     assert client.post(f"/wypozyczenia/{ids[0]}/anuluj", headers=maria).status_code == 200
     assert client.post("/wypozyczenia", json=PUNKT(4, 3), headers=maria).status_code == 201
 
-
-# ---- kurier z platnoscia online ----------------------------------------------
 def test_kurier_online_pelna_sciezka(client, maria, tomasz, pracownik, sql):
     r = _zamow(client, maria)
     assert r.status_code == 201
@@ -79,7 +76,6 @@ def test_platnosc_online_tylko_dla_zamowien_online(client, maria):
                        headers=maria).status_code == 422
 
 
-# ---- anulowanie --------------------------------------------------------------
 def test_anulowanie_przez_klienta_zwraca_platnosc_online(client, maria, tomasz, pracownik, sql):
     w = _zamow(client, maria).json()["id_wypozyczenie"]
     _symuluj(client, maria, _online(client, maria, id_wypozyczenie=w).json()["id_platnosc"])
@@ -113,8 +109,6 @@ def test_anulowany_nosnik_trafia_do_kolejki(client, maria, tomasz, sql):
     assert r["nosnik_przekazany_rezerwacji"] is not None
     assert sql("SELECT status FROM nosnik WHERE id_nosnik = 11") == [("zarezerwowany",)]
 
-
-# ---- terminy (zadania cykliczne) ---------------------------------------------
 def test_automatyczne_anulowanie_nieoplaconych_i_nieodebranych(client, maria, pracownik, sql):
     stare_online = _zamow(client, maria).json()["id_wypozyczenie"]                     # BR-0001
     p = _online(client, maria, id_wypozyczenie=stare_online).json()["id_platnosc"]
@@ -162,7 +156,6 @@ def test_uwaga_o_stanie_przydzielonego_nosnika(client, tomasz, sql):
     assert "slady uzytkowania" in moje[3]["uwaga"]
 
 
-# ---- kara oplacana online ----------------------------------------------------
 def test_kara_oplacona_online_odblokowuje_klienta(client, jan, maria, pracownik, sql):
     assert _online(client, jan, id_kara=1).status_code == 409        # przed zwrotem kwota nie jest ostateczna
     client.post("/wypozyczenia/1/zwrot", json={"stan_techniczny": "dobry"}, headers=pracownik)
@@ -174,7 +167,6 @@ def test_kara_oplacona_online_odblokowuje_klienta(client, jan, maria, pracownik,
     assert client.post("/wypozyczenia", json=PUNKT(1, 1), headers=jan).status_code == 201
 
 
-# ---- ograniczenia w bazie ------------------------------------------------------
 def test_baza_pilnuje_spojnosci_platnosci(sql):
     with pytest.raises(psycopg.errors.CheckViolation):      # platnosc online nie ma pracownika
         sql("INSERT INTO platnosc (id_wypozyczenie, id_pracownik, kanal, metoda, kwota, status) "

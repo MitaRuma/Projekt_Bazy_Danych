@@ -2,15 +2,12 @@ NOWY_FILM = {"tytul": "Dune: Part Two", "opis": "Dalszy ciag.", "rok_produkcji":
              "gatunki": [1], "osoby": [{"id_osoba": 13, "rola": "rezyser"}, {"id_osoba": 15, "rola": "aktor"}]}
 
 
-# ---- uprawnienia ----------------------------------------------------------
 def test_panel_tylko_dla_pracownika(client, maria):
     assert client.get("/admin/nosniki", headers=maria).status_code == 403
     assert client.post("/admin/filmy", json=NOWY_FILM, headers=maria).status_code == 403
     assert client.get("/admin/nosniki").status_code == 401
     assert client.get("/pracownik/zalegle", headers=maria).status_code == 403
 
-
-# ---- filmy ----------------------------------------------------------------
 def test_dodanie_filmu_widoczne_w_katalogu(client, pracownik):
     r = client.post("/admin/filmy", json=NOWY_FILM, headers=pracownik)
     assert r.status_code == 201
@@ -75,7 +72,6 @@ def test_usuniecie_filmu_zwalnia_przydzielony_nosnik(client, pracownik, tomasz, 
     assert r.status_code == 404
 
 
-# ---- nosniki --------------------------------------------------------------
 def test_nowy_nosnik_trafia_do_kolejki(client, pracownik, sql):
     # na Pulp Fiction czekaja: Tomasz (DVD, starsza) i Katarzyna (dowolny format)
     r = client.post("/admin/nosniki", json={"id_film": 2, "id_format": 1, "numer_inwentarzowy": "DVD-0100"},
@@ -120,7 +116,6 @@ def test_wycofanie_nosnika(client, pracownik):
     assert client.get("/admin/nosniki", params={"id_film": 1}, headers=pracownik).status_code == 200
 
 
-# ---- cennik i slowniki ----------------------------------------------------
 def test_zmiana_cennika_nie_zmienia_historii(client, pracownik, maria, sql):
     assert client.put("/admin/formaty/1", json={"nazwa": "DVD", "cena_za_dobe": 5, "stawka_kary_za_dobe": 2},
                       headers=pracownik).status_code == 200
@@ -156,7 +151,6 @@ def test_gatunki_dystrybutorzy_osoby(client, pracownik):
     assert any(x["nazwisko"] == "Scott" for x in client.get("/admin/osoby", params={"q": "scott"}, headers=h).json())
 
 
-# ---- adresy ---------------------------------------------------------------
 def test_adresy(client, maria, tomasz):
     nowy = {"ulica": "Rynek", "nr_domu": "1A/3", "kod_pocztowy": "50-101", "miasto": "Wroclaw"}
     r = client.post("/adresy", json=nowy, headers=maria)
@@ -171,8 +165,6 @@ def test_adresy(client, maria, tomasz):
     assert client.delete(f"/adresy/{aid}", headers=maria).status_code == 200
     assert client.delete(f"/adresy/{aid}", headers=maria).status_code == 404
 
-
-# ---- oceny ----------------------------------------------------------------
 def test_oceny(client, maria, jan):
     # Maria wypozyczyla i zwrocila Oppenheimera (wyp. 6), Pulp Fiction ma jeszcze u siebie
     assert client.put("/filmy/2/ocena", json={"ocena": 5}, headers=maria).status_code == 403
@@ -188,7 +180,6 @@ def test_oceny(client, maria, jan):
     assert client.put("/filmy/3/ocena", json={"ocena": 3}).status_code == 401
 
 
-# ---- widoki pracownika ------------------------------------------------------
 def test_widoki_operacyjne_pracownika(client, pracownik):
     p = client.get("/pracownik/do-przygotowania", headers=pracownik).json()
     assert [x["id_wypozyczenie"] for x in p] == [3]

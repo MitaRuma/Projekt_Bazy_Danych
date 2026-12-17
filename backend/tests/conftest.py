@@ -17,7 +17,6 @@ TEST_DB = "wypozyczalnia_test"
 ADMIN_URL = os.getenv("TEST_ADMIN_URL", "postgresql://wypozyczalnia:wypozyczalnia@localhost:5432/postgres")
 TEST_URL = ADMIN_URL.rsplit("/", 1)[0] + f"/{TEST_DB}"
 
-# MUSI byc ustawione przed importem app (Settings czyta env przy imporcie)
 os.environ["DATABASE_URL"] = TEST_URL.replace("postgresql://", "postgresql+psycopg://")
 os.environ["JWT_SECRET"] = "testowy-sekret-testowy-sekret-testowy-123456"
 os.environ["SCHEDULER_ENABLED"] = "false"
