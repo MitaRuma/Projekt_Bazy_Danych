@@ -19,11 +19,12 @@ from .pracownik import router as pracownik_router
 from .platnosci import router as platnosci_router
 from .rezerwacje import router as rezerwacje_router
 from .wypozyczenia import router as wypozyczenia_router
+from .zadania import router as zadania_router
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    sch = scheduler.start()  # codzienne naliczanie kar (T5)
+    sch = scheduler.start()  # kary (T5) codziennie, terminy rezerwacji i zamowien co minute
     yield
     if sch:
         sch.shutdown(wait=False)
@@ -32,11 +33,11 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Wypozyczalnia filmow API", version="0.2.0", lifespan=lifespan)
 for r in (auth_router, katalog_router, adresy_router, wypozyczenia_router,
           rezerwacje_router, kary_router, platnosci_router, admin_router, pracownik_router,
-          oceny_router):
+          oceny_router, zadania_router):
     app.include_router(r)
 
 
-# --- Bledy bazy danych: zamiast 500 zwracamy czytelna odpowiedz ---------------
+# Bledy bazy danych: zamiast 500 zwracamy czytelna odpowiedz
 # Sesja jest juz cofnieta (rollback w get_db), wiec zadna zmiana nie zostaje.
 @app.exception_handler(IntegrityError)
 async def blad_integralnosci(_: Request, exc: IntegrityError):

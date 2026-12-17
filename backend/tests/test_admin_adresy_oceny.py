@@ -56,6 +56,25 @@ def test_usuniecie_filmu_anuluje_kolejke(client, pracownik):
     assert client.delete("/admin/filmy/2", headers=pracownik).status_code == 404
 
 
+def test_usunietego_filmu_nie_mozna_wypozyczyc(client, pracownik, maria):
+    # film 1 ma wolny egzemplarz DVD-0001; po usunieciu z katalogu nie wolno go wypozyczyc
+    assert client.delete("/admin/filmy/1", headers=pracownik).status_code == 200
+    r = client.post("/wypozyczenia", headers=maria, json={
+        "id_film": 1, "id_format": 1, "liczba_dni": 2, "sposob_odbioru": "punkt"})
+    assert r.status_code == 404
+
+
+def test_usuniecie_filmu_zwalnia_przydzielony_nosnik(client, pracownik, tomasz, sql):
+    # seed: Tomasz ma przydzielony egzemplarz BR-0005 (id 11) filmu 5 (rezerwacja 3)
+    r = client.delete("/admin/filmy/5", headers=pracownik).json()
+    assert r["anulowane_rezerwacje"] == 1 and r["zwolnione_nosniki"] == [11]
+    assert sql("SELECT status FROM rezerwacja WHERE id_rezerwacja = 3") == [("anulowana",)]
+    assert sql("SELECT status FROM nosnik WHERE id_nosnik = 11") == [("dostepny",)]
+    r = client.post("/wypozyczenia", headers=tomasz, json={
+        "id_film": 5, "id_format": 2, "liczba_dni": 2, "sposob_odbioru": "punkt"})
+    assert r.status_code == 404
+
+
 # ---- nosniki --------------------------------------------------------------
 def test_nowy_nosnik_trafia_do_kolejki(client, pracownik, sql):
     # na Pulp Fiction czekaja: Tomasz (DVD, starsza) i Katarzyna (dowolny format)

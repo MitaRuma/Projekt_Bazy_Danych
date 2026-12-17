@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .config import settings
 from .db import get_db
 from .kolejka import zwolnij_nosnik
 from .security import require_klient
@@ -49,7 +50,7 @@ def zapisz_do_kolejki(dane: NowaRezerwacja, user: dict = Depends(require_klient)
     if db.execute(text("""SELECT 1 FROM wypozyczenie w
                           JOIN nosnik n ON n.id_nosnik = w.id_nosnik
                           WHERE w.id_uzytkownik = :u AND n.id_film = :f
-                            AND w.status <> 'zwrocono' LIMIT 1"""),
+                            AND w.status NOT IN ('zwrocono', 'anulowane') LIMIT 1"""),
                   {"u": u, "f": dane.id_film}).first():
         raise HTTPException(status.HTTP_409_CONFLICT,
                             "Masz ten film aktualnie wypozyczony - nie mozesz zapisac sie do kolejki")
@@ -76,17 +77,24 @@ def zapisz_do_kolejki(dane: NowaRezerwacja, user: dict = Depends(require_klient)
 
 @router.get("/moje")
 def moje_rezerwacje(user: dict = Depends(require_klient), db: Session = Depends(get_db, scope="function")):
+    """Rezerwacje klienta. Przy przydzielonej: numer i stan techniczny egzemplarza
+    (uwaga, gdy ma slady uzytkowania) oraz godzina, o ktorej przydzial wygasa."""
     rows = db.execute(text("""
         SELECT r.id_rezerwacja, f.tytul, fo.nazwa AS format, r.status, r.data_rezerwacji,
                k.pozycja AS pozycja_w_kolejce, n.numer_inwentarzowy AS przydzielony_nosnik,
-               r.id_film, n.id_format AS id_format_nosnika
+               r.id_film, n.id_format AS id_format_nosnika, n.stan_techniczny AS stan_nosnika,
+               CASE WHEN n.stan_techniczny = 'zadowalajacy'
+                    THEN 'Uwaga: egzemplarz ma slady uzytkowania (dziala poprawnie)' END AS uwaga,
+               CASE WHEN r.status = 'przydzielona'
+                    THEN r.data_przydzielenia + make_interval(hours => :h) END AS wygasa_o
         FROM rezerwacja r
         JOIN film f ON f.id_film = r.id_film
         LEFT JOIN format fo ON fo.id_format = r.id_format
         LEFT JOIN nosnik n ON n.id_nosnik = r.id_nosnik AND r.status = 'przydzielona'
         LEFT JOIN v_kolejka_rezerwacji k ON k.id_rezerwacja = r.id_rezerwacja
         WHERE r.id_uzytkownik = :u
-        ORDER BY r.data_rezerwacji DESC"""), {"u": user["id_uzytkownik"]}).mappings().all()
+        ORDER BY r.data_rezerwacji DESC"""),
+        {"u": user["id_uzytkownik"], "h": settings.rezerwacja_godziny}).mappings().all()
     return [dict(r) for r in rows]
 
 

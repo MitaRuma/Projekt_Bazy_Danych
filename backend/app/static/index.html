@@ -39,8 +39,8 @@
     Osoba: <input id="osoba" oninput="katalog()" size="12">
     <select id="rola" onchange="katalog()"><option value="">aktor lub reżyser</option><option value="aktor">aktor</option><option value="rezyser">reżyser</option></select>
     <label><input type="checkbox" id="dostepne" onchange="katalog()"> tylko dostępne</label>
-    &nbsp; Dni: <input type="number" id="dni" value="3" min="1" max="30">
-    Odbiór: <select id="odbior"><option value="punkt">w punkcie</option><option value="kurier">kurier</option></select>
+    &nbsp; Dni: <input type="number" id="dni" value="3" min="1" max="7">
+    Odbiór: <select id="odbior"><option value="punkt">w punkcie (płatność na miejscu)</option><option value="kurier_online">kurier – płatność online</option><option value="kurier_pobranie">kurier – za pobraniem</option></select>
   </p>
   <table id="t-katalog"></table>
 
@@ -57,8 +57,9 @@
 <div id="pracownik" class="ukryte">
   <h2>Wypożyczenia</h2>
   <p>
-    Płatność: <select id="metoda"><option value="gotowka">gotówka</option><option value="karta">karta</option><option value="przy_odbiorze">przy odbiorze</option></select>
+    Płatność w punkcie: <select id="metoda"><option value="gotowka">gotówka</option><option value="karta">karta</option></select>
     &nbsp; <button onclick="naliczKary()">Nalicz kary</button>
+    <button onclick="terminy()">Sprawdź terminy</button> <small>(anulowanie nieopłaconych / nieodebranych, wygasanie rezerwacji – automatycznie co minutę)</small>
   </p>
   <table id="t-wyp"></table>
 
@@ -173,12 +174,33 @@ async function katalog() {
 
 function wypozycz(film, format) {
   akcja(async () => {
-    const kurier = $("odbior").value === "kurier";
+    const odbior = $("odbior").value, kurier = odbior !== "punkt";
     if (kurier && !adres) throw new Error("Brak adresu dostawy na koncie");
     const r = await api("POST", "/wypozyczenia", {
       id_film: film, id_format: format, liczba_dni: +$("dni").value,
-      sposob_odbioru: $("odbior").value, id_adres: kurier ? adres : null });
-    return "Zamówienie przyjęte. Do zapłaty: " + zl(r.do_zaplaty) + ", zwrot do " + r.termin_zwrotu + ".";
+      sposob_odbioru: kurier ? "kurier" : "punkt", id_adres: kurier ? adres : null,
+      sposob_platnosci: odbior === "kurier_online" ? "online" : odbior === "kurier_pobranie" ? "przy_odbiorze" : "na_miejscu" });
+    if (r.status === "oczekuje_na_platnosc")
+      return "Zamówienie czeka na płatność online: " + zl(r.do_zaplaty) + ". Zapłać w ciągu " + r.oplac_do_minut +
+             " min (Moje wypożyczenia), inaczej zostanie anulowane.";
+    return "Zamówienie przyjęte. Do zapłaty " + (kurier ? "kurierowi przy odbiorze" : "w punkcie przy odbiorze") + ": " +
+           zl(r.do_zaplaty) + ". Termin zwrotu: " + r.liczba_dni + " dni od wydania.";
+  });
+}
+
+// atrapa bramki płatniczej: rozpoczęcie płatności i od razu "sukces" z bramki
+function zaplacOnline(cel) {
+  akcja(async () => {
+    const p = await api("POST", "/platnosci/online", { ...cel, metoda: "blik" });
+    const r = await api("POST", "/platnosci/" + p.id_platnosc + "/symuluj", { wynik: "sukces" });
+    return r.status === "zrealizowana" ? "Zapłacono online (BLIK): " + zl(r.kwota) + "." : (r.informacja || r.status);
+  });
+}
+
+function anulujZamowienie(id) {
+  akcja(async () => {
+    const r = await api("POST", "/wypozyczenia/" + id + "/anuluj");
+    return "Zamówienie anulowane." + (r.zwrot_platnosci ? " Zwrot płatności: " + zl(r.zwrot_platnosci) + "." : "");
   });
 }
 
@@ -192,9 +214,12 @@ function doKolejki(film, format) {
 async function moje() {
   try {
     const w = await api("GET", "/wypozyczenia/moje");
-    tabela("t-moje", ["Film", "Format", "Odbiór", "Status", "Zwrot do", "Koszt"], w.map(x => [
-      esc(x.tytul), esc(x.format), x.sposob_odbioru, x.status,
-      x.data_zwrotu ? "zwrócono " + x.data_zwrotu : x.termin_zwrotu, zl(+x.koszt_wypozyczenia + +x.koszt_dostawy)]));
+    tabela("t-moje", ["Film", "Format", "Odbiór / płatność", "Status", "Zwrot do", "Koszt", ""], w.map(x => [
+      esc(x.tytul), esc(x.format), x.sposob_odbioru + " / " + x.sposob_platnosci, x.status,
+      x.data_zwrotu ? "zwrócono " + x.data_zwrotu : (x.termin_zwrotu || "po wydaniu: " + x.liczba_dni + " dni"),
+      zl(+x.koszt_wypozyczenia + +x.koszt_dostawy) + (x.oplacone ? " ✓" : ""),
+      (x.status === "oczekuje_na_platnosc" ? `<button onclick="zaplacOnline({id_wypozyczenie:${x.id_wypozyczenie}})">Zapłać online</button> ` : "") +
+      (x.mozna_anulowac ? `<button onclick="anulujZamowienie(${x.id_wypozyczenie})">Anuluj</button>` : "")]));
   } catch (e) {}
 }
 
@@ -204,7 +229,9 @@ async function rezerwacje() {
     tabela("t-rez", ["Film", "Format", "Status", "", ""], r.map(x => [
       esc(x.tytul), x.format || "dowolny",
       x.status === "oczekujaca" ? "w kolejce, pozycja " + x.pozycja_w_kolejce
-        : x.status === "przydzielona" ? "przydzielono egzemplarz " + esc(x.przydzielony_nosnik) : x.status,
+        : x.status === "przydzielona" ? "przydzielono egzemplarz " + esc(x.przydzielony_nosnik) +
+            " – zamów do " + new Date(x.wygasa_o).toLocaleString("pl-PL") + (x.uwaga ? "<br><b>" + esc(x.uwaga) + "</b>" : "")
+        : x.status,
       x.status === "przydzielona" ? `<button onclick="wypozycz(${x.id_film},${x.id_format_nosnika})">Wypożycz</button>` : "",
       ["oczekujaca", "przydzielona"].includes(x.status) ? `<button onclick="anuluj(${x.id_rezerwacja})">Anuluj</button>` : ""]));
   } catch (e) {}
@@ -215,9 +242,10 @@ function anuluj(id) { akcja(async () => { await api("DELETE", "/rezerwacje/" + i
 async function kary() {
   try {
     const k = await api("GET", "/kary/moje");
-    tabela("t-kary", ["Film", "Dni zwłoki", "Kwota", "Status"], k.map(x => [
+    tabela("t-kary", ["Film", "Dni zwłoki", "Kwota", "Status", ""], k.map(x => [
       esc(x.tytul), x.liczba_dni_zwloki, zl(x.kwota),
-      x.status + (x.status === "naliczona" ? (x.mozna_oplacic ? " (do zapłaty u pracownika)" : " (rośnie do zwrotu)") : "")]));
+      x.status + (x.status === "naliczona" ? (x.mozna_oplacic ? " (do zapłaty online lub u pracownika)" : " (rośnie do zwrotu)") : ""),
+      x.status === "naliczona" && x.mozna_oplacic ? `<button onclick="zaplacOnline({id_kara:${x.id_kara}})">Zapłać online</button>` : ""]));
   } catch (e) {}
 }
 
@@ -225,30 +253,43 @@ async function kary() {
 async function wypozyczenia() {
   try {
     const w = await api("GET", "/wypozyczenia");
-    tabela("t-wyp", ["#", "Klient", "Film", "Odbiór", "Status", "Termin", "Należność", "Kara", "Akcje"], w.map(x => {
-      const a = [];
+    tabela("t-wyp", ["#", "Klient", "Film", "Odbiór / płatność", "Status", "Termin", "Należność", "Kara", "Akcje"], w.map(x => {
+      const a = [], id = x.id_wypozyczenie;
       if (x.status === "w_przygotowaniu")
         a.push(x.sposob_odbioru === "kurier"
-          ? `<button onclick="status(${x.id_wypozyczenie},'wyslano')">Wyślij</button>`
-          : `<button onclick="status(${x.id_wypozyczenie},'dostarczono')">Wydaj</button>`);
-      if (x.status === "wyslano") a.push(`<button onclick="status(${x.id_wypozyczenie},'dostarczono')">Dostarczono</button>`);
-      if (x.status === "dostarczono") {
-        a.push(`<button onclick="zwrot(${x.id_wypozyczenie},'dobry')">Zwrot</button>`);
-        a.push(`<button onclick="zwrot(${x.id_wypozyczenie},'uszkodzony')">Zwrot (uszkodzony)</button>`);
+          ? `<button onclick="status(${id},'wyslano')">Wyślij</button>`
+          : `<button onclick="status(${id},'gotowe_do_odbioru')">Gotowe do odbioru</button>`);
+      if (x.status === "wyslano") a.push(`<button onclick="status(${id},'dostarczono')">Dostarczono</button>`);
+      if (x.status === "gotowe_do_odbioru") a.push(`<button onclick="status(${id},'odebrano',${!x.oplacone})">Wydaj klientowi</button>`);
+      if (["dostarczono", "odebrano"].includes(x.status)) {
+        a.push(`<button onclick="zwrot(${id},'dobry')">Zwrot</button>`);
+        a.push(`<button onclick="zwrot(${id},'uszkodzony')">Zwrot (uszkodzony)</button>`);
       }
-      if (!x.oplacone) a.push(`<button onclick="zaplac({id_wypozyczenie:${x.id_wypozyczenie}})">Opłać</button>`);
+      if (["oczekuje_na_platnosc", "w_przygotowaniu", "gotowe_do_odbioru"].includes(x.status))
+        a.push(`<button onclick="anulujZamowienie(${id})">Anuluj</button>`);
+      if (!x.oplacone && x.sposob_platnosci !== "online" && x.status !== "anulowane")
+        a.push(`<button onclick="zaplac({id_wypozyczenie:${id}},'${x.sposob_platnosci}')">Opłać</button>`);
       if (x.kara_status === "naliczona" && x.status === "zwrocono")
         a.push(`<button onclick="zaplac({id_kara:${x.id_kara}})">Opłać karę</button>`);
-      return [x.id_wypozyczenie, esc(x.klient), esc(x.tytul) + " (" + esc(x.format) + ")", x.sposob_odbioru, x.status,
-        x.data_zwrotu ? "zwrócono " + x.data_zwrotu : x.termin_zwrotu,
+      return [x.id_wypozyczenie, esc(x.klient), esc(x.tytul) + " (" + esc(x.format) + ")",
+        x.sposob_odbioru + " / " + x.sposob_platnosci, x.status,
+        x.data_zwrotu ? "zwrócono " + x.data_zwrotu : (x.termin_zwrotu || "po wydaniu: " + x.liczba_dni + " dni"),
         zl(x.do_zaplaty) + (x.oplacone ? " ✓" : ""),
         x.id_kara ? zl(x.kara_kwota) + " (" + x.kara_status + ")" : "", a.join(" ")];
     }));
   } catch (e) {}
 }
 
-function status(id, s) {
-  akcja(async () => { await api("PATCH", "/wypozyczenia/" + id + "/status", { status: s }); return "Status zmieniony: " + s + "."; });
+function status(id, s, zPlatnoscia) {
+  akcja(async () => {
+    const cialo = { status: s };
+    if (zPlatnoscia) cialo.metoda_platnosci = $("metoda").value;   // klient płaci w punkcie przy odbiorze
+    const r = await api("PATCH", "/wypozyczenia/" + id + "/status", cialo);
+    let t = "Status zmieniony: " + s + ".";
+    if (r.termin_zwrotu) t += " Termin zwrotu: " + r.termin_zwrotu + ".";
+    if (r.platnosc) t += " Przyjęto płatność: " + zl(r.platnosc.kwota) + " (" + r.platnosc.metoda + ").";
+    return t;
+  });
 }
 
 function zwrot(id, stan) {
@@ -262,9 +303,10 @@ function zwrot(id, stan) {
   });
 }
 
-function zaplac(cel) {
+function zaplac(cel, sposob) {
   akcja(async () => {
-    const r = await api("POST", "/platnosci", { ...cel, metoda: $("metoda").value });
+    const metoda = sposob === "przy_odbiorze" ? "przy_odbiorze" : $("metoda").value;
+    const r = await api("POST", "/platnosci", { ...cel, metoda });
     return "Zarejestrowano płatność: " + zl(r.kwota) + ".";
   });
 }
@@ -276,10 +318,18 @@ function naliczKary() {
   });
 }
 
+function terminy() {
+  akcja(async () => {
+    const a = await api("POST", "/admin/anuluj-przeterminowane");
+    const r = await api("POST", "/admin/wygas-rezerwacje");
+    return "Anulowane zamówienia: " + a.anulowane_zamowienia + ", wygasłe rezerwacje: " + r.wygasle_rezerwacje + ".";
+  });
+}
+
 async function sprzedaz() {
   try {
     const s = await api("GET", "/platnosci/sprzedaz");
-    tabela("t-sprz", ["Miesiąc", "Metoda", "Liczba płatności", "Suma"], s.map(x => [x.miesiac.slice(0, 7), x.metoda, x.liczba_platnosci, zl(x.suma)]));
+    tabela("t-sprz", ["Miesiąc", "Kanał", "Metoda", "Liczba płatności", "Suma"], s.map(x => [x.miesiac.slice(0, 7), x.kanal, x.metoda, x.liczba_platnosci, zl(x.suma)]));
   } catch (e) {}
 }
 

@@ -33,9 +33,8 @@ def _tekst(v: str) -> str:
     return v
 
 
-# --------------------------------------------------------------------------
 # Slowniki: gatunek, dystrybutor, osoba
-# --------------------------------------------------------------------------
+
 class NazwaIn(BaseModel):
     nazwa: str = Field(min_length=1, max_length=100)
     _t = field_validator("nazwa")(_tekst)
@@ -162,9 +161,9 @@ def usun_osobe(id_osoba: int, db: Session = Depends(get_db, scope="function")):
     return {"id_osoba": id_osoba, "is_active": False}
 
 
-# --------------------------------------------------------------------------
+
 # Format = cennik (cena za dobe i stawka kary)
-# --------------------------------------------------------------------------
+
 class FormatIn(BaseModel):
     nazwa: str = Field(min_length=1, max_length=50)
     cena_za_dobe: float = Field(gt=0, le=10000)
@@ -211,9 +210,9 @@ def usun_format(id_format: int, db: Session = Depends(get_db, scope="function"))
     return {"id_format": id_format, "is_active": False}
 
 
-# --------------------------------------------------------------------------
+
 # Filmy
-# --------------------------------------------------------------------------
+
 class ObsadaIn(BaseModel):
     id_osoba: int = Field(gt=0)
     rola: Literal["rezyser", "aktor"]
@@ -328,19 +327,29 @@ def edytuj_film(id_film: int, d: FilmUpdate, db: Session = Depends(get_db, scope
 
 @router.delete("/filmy/{id_film}")
 def usun_film(id_film: int, db: Session = Depends(get_db, scope="function")):
-    """Dezaktywacja filmu: znika z katalogu, oczekujace rezerwacje sa anulowane.
-    Egzemplarze aktualnie wypozyczone wracaja normalnie (zwrot dziala dalej)."""
+    """Dezaktywacja filmu: znika z katalogu i nie mozna go juz wypozyczyc.
+    Wszystkie aktywne rezerwacje (oczekujace i przydzielone) sa anulowane, a egzemplarze
+    przydzielone z kolejki wracaja do puli. Egzemplarze aktualnie wypozyczone wracaja
+    normalnie (zwrot dziala dalej)."""
     if db.execute(text("UPDATE film SET is_active = false WHERE id_film = :f AND is_active RETURNING 1"),
                   {"f": id_film}).first() is None:
         raise _nie_znaleziono("aktywny film")
+    # najpierw kolejka, zeby zwalniany nosnik nie zostal przydzielony kolejnej osobie
     anulowane = db.execute(text("""UPDATE rezerwacja SET status = 'anulowana'
                                    WHERE id_film = :f AND status = 'oczekujaca'"""), {"f": id_film}).rowcount
-    return {"id_film": id_film, "is_active": False, "anulowane_rezerwacje": anulowane}
+    przydzielone = db.execute(text("""UPDATE rezerwacja SET status = 'anulowana'
+                                      WHERE id_film = :f AND status = 'przydzielona'
+                                      RETURNING id_nosnik"""), {"f": id_film}).scalars().all()
+    for id_nosnik in przydzielone:
+        zwolnij_nosnik(db, id_nosnik)  # kolejka jest juz pusta -> nosnik wraca do puli
+    return {"id_film": id_film, "is_active": False,
+            "anulowane_rezerwacje": anulowane + len(przydzielone),
+            "zwolnione_nosniki": przydzielone}
 
 
-# --------------------------------------------------------------------------
+
 # Nosniki (fizyczne egzemplarze)
-# --------------------------------------------------------------------------
+
 class NosnikIn(BaseModel):
     id_film: int = Field(gt=0)
     id_format: int = Field(gt=0)

@@ -97,11 +97,16 @@ def test_splata_kary_odblokowuje_wypozyczanie(client, pracownik, jan):
 
 def test_platnosc_za_wypozyczenie(client, pracownik, maria):
     oplac = lambda **b: client.post("/platnosci", json=b, headers=pracownik)
+    assert oplac(id_wypozyczenie=3, metoda="gotowka").status_code == 422               # pobranie: tylko przy_odbiorze
     r = oplac(id_wypozyczenie=3, metoda="przy_odbiorze")           # 18 + 12 dostawy
     assert r.status_code == 201 and r.json()["kwota"] == 30.0
-    assert oplac(id_wypozyczenie=3, metoda="gotowka").status_code == 409                # juz oplacone
-    assert oplac(id_wypozyczenie=4, metoda="przy_odbiorze").status_code == 422          # punkt != przy odbiorze
-    assert oplac(id_wypozyczenie=4, metoda="gotowka").json()["kwota"] == 42.0
+    assert r.json()["kanal"] == "na_miejscu" and r.json()["typ"] == "wypozyczenie"
+    assert oplac(id_wypozyczenie=3, metoda="przy_odbiorze").status_code == 409         # juz oplacone
+    assert oplac(id_wypozyczenie=4, metoda="gotowka").status_code == 409               # seed: oplacone przy odbiorze
+    w = client.post("/wypozyczenia", json={"id_film": 1, "id_format": 2, "liczba_dni": 2,
+                                           "sposob_odbioru": "punkt"}, headers=maria).json()["id_wypozyczenie"]
+    assert oplac(id_wypozyczenie=w, metoda="przy_odbiorze").status_code == 422         # punkt != pobranie
+    assert oplac(id_wypozyczenie=w, metoda="karta").json()["kwota"] == 12.0             # z gory, przed odbiorem
     assert oplac(id_wypozyczenie=999, metoda="gotowka").status_code == 404
     assert oplac(metoda="gotowka").status_code == 422                                   # brak celu
     assert oplac(id_wypozyczenie=1, id_kara=1, metoda="gotowka").status_code == 422     # dwa cele
@@ -110,4 +115,5 @@ def test_platnosc_za_wypozyczenie(client, pracownik, maria):
 
 def test_sprzedaz_miesieczna(client, pracownik):
     r = client.get("/platnosci/sprzedaz", headers=pracownik)
-    assert r.status_code == 200 and sum(x["suma"] for x in r.json()) == 28 + 30 + 7.5 + 36 + 12 + 28 + 32
+    assert r.status_code == 200 and sum(x["suma"] for x in r.json()) == 28 + 30 + 7.5 + 36 + 12 + 28 + 42 + 32
+    assert {x["kanal"] for x in r.json()} == {"na_miejscu"}

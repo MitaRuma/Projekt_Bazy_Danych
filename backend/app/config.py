@@ -14,8 +14,12 @@ class Settings(BaseSettings):
         return v
 
     koszt_dostawy_kurier: float = 12.00  # zl, doliczane przy odbiorze kurierem
-    max_dni_wypozyczenia: int = 30
-    scheduler_enabled: bool = True   # codzienne naliczanie kar (T5)
+    max_dni_wypozyczenia: int = 7        # maksymalna dlugosc jednego wypozyczenia
+    max_aktywnych_wypozyczen: int = 5    # ile niezakonczonych wypozyczen moze miec naraz jeden klient
+    platnosc_online_minuty: int = 15     # czas na oplacenie zamowienia z platnoscia online
+    odbior_w_punkcie_godziny: int = 48   # czas na odbior zamowienia gotowego w punkcie
+    rezerwacja_godziny: int = 24         # czas na zamowienie nosnika przydzielonego z kolejki
+    scheduler_enabled: bool = True   # zadania cykliczne: kary (codziennie), terminy (co minute)
     kary_godzina: int = 0
     kary_minuta: int = 5
 

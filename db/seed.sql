@@ -97,22 +97,22 @@ INSERT INTO adres (id_adres, id_uzytkownik, ulica, nr_domu, kod_pocztowy, miasto
 
 -- Wypozyczenia
 INSERT INTO wypozyczenie
- (id_wypozyczenie, id_uzytkownik, id_nosnik, id_adres, sposob_odbioru,
+ (id_wypozyczenie, id_uzytkownik, id_nosnik, id_adres, sposob_odbioru, sposob_platnosci, liczba_dni,
   data_wypozyczenia, termin_zwrotu, data_zwrotu, status,
   cena_za_dobe, koszt_wypozyczenia, koszt_dostawy)
 VALUES
  -- zakonczone (historia, statystyki sprzedazy)
- (5, 3, 1,  NULL, 'punkt',  CURRENT_DATE - 40, CURRENT_DATE - 33, CURRENT_DATE - 33, 'zwrocono', 4.00, 28.00, 0),
- (6, 4, 5,  NULL, 'punkt',  CURRENT_DATE - 30, CURRENT_DATE - 25, CURRENT_DATE - 22, 'zwrocono', 6.00, 30.00, 0),  -- zwrot po terminie
- (7, 5, 7,  3,    'kurier', CURRENT_DATE - 20, CURRENT_DATE - 17, CURRENT_DATE - 17, 'zwrocono', 8.00, 24.00, 12.00),
- (8, 6, 10, NULL, 'punkt',  CURRENT_DATE - 15, CURRENT_DATE - 12, CURRENT_DATE - 12, 'zwrocono', 4.00, 12.00, 0),
+ (5, 3, 1,  NULL, 'punkt',  'na_miejscu',    7, CURRENT_DATE - 40, CURRENT_DATE - 33, CURRENT_DATE - 33, 'zwrocono', 4.00, 28.00, 0),
+ (6, 4, 5,  NULL, 'punkt',  'na_miejscu',    5, CURRENT_DATE - 30, CURRENT_DATE - 25, CURRENT_DATE - 22, 'zwrocono', 6.00, 30.00, 0),  -- zwrot po terminie
+ (7, 5, 7,  3,    'kurier', 'przy_odbiorze', 3, CURRENT_DATE - 20, CURRENT_DATE - 17, CURRENT_DATE - 17, 'zwrocono', 8.00, 24.00, 12.00),
+ (8, 6, 10, NULL, 'punkt',  'na_miejscu',    3, CURRENT_DATE - 15, CURRENT_DATE - 12, CURRENT_DATE - 12, 'zwrocono', 4.00, 12.00, 0),
  -- aktywne: zalegle (kara naliczona dla w1, dla w4 jeszcze nie - do testu sp_nalicz_kary)
- (1, 3, 2,  NULL, 'punkt',  CURRENT_DATE - 10, CURRENT_DATE - 3,  NULL, 'dostarczono',     4.00, 28.00, 0),
- (4, 6, 8,  NULL, 'punkt',  CURRENT_DATE - 12, CURRENT_DATE - 5,  NULL, 'dostarczono',     6.00, 42.00, 0),
+ (1, 3, 2,  NULL, 'punkt',  'na_miejscu',    7, CURRENT_DATE - 10, CURRENT_DATE - 3,  NULL, 'odebrano',        4.00, 28.00, 0),
+ (4, 6, 8,  NULL, 'punkt',  'na_miejscu',    7, CURRENT_DATE - 12, CURRENT_DATE - 5,  NULL, 'odebrano',        6.00, 42.00, 0),
  -- aktywne: w terminie
- (2, 4, 4,  2,    'kurier', CURRENT_DATE - 2,  CURRENT_DATE + 3,  NULL, 'dostarczono',     4.00, 20.00, 12.00),
- -- nowe zamowienie do przygotowania (widok dla pracownika)
- (3, 5, 6,  3,    'kurier', CURRENT_DATE,      CURRENT_DATE + 3,  NULL, 'w_przygotowaniu', 6.00, 18.00, 12.00);
+ (2, 4, 4,  2,    'kurier', 'przy_odbiorze', 5, CURRENT_DATE - 2,  CURRENT_DATE + 3,  NULL, 'dostarczono',     4.00, 20.00, 12.00),
+ -- nowe zamowienie do przygotowania (widok dla pracownika); termin zostanie ustalony przy wydaniu
+ (3, 5, 6,  3,    'kurier', 'przy_odbiorze', 3, NULL,              NULL,              NULL, 'w_przygotowaniu', 6.00, 18.00, 12.00);
 
 -- Kary
 INSERT INTO kara (id_kara, id_wypozyczenie, liczba_dni_zwloki, kwota, status) VALUES
@@ -120,21 +120,22 @@ INSERT INTO kara (id_kara, id_wypozyczenie, liczba_dni_zwloki, kwota, status) VA
  (2, 6, 3, 7.50, 'oplacona');
 
 -- Rezerwacje
-INSERT INTO rezerwacja (id_rezerwacja, id_uzytkownik, id_film, id_format, id_nosnik, data_rezerwacji, status) VALUES
- (1, 5, 2, 1,    NULL, CURRENT_TIMESTAMP - INTERVAL '1 day',   'oczekujaca'),
- (2, 6, 2, NULL, NULL, CURRENT_TIMESTAMP - INTERVAL '12 hours', 'oczekujaca'),
- (3, 5, 5, 2,    11,   CURRENT_TIMESTAMP - INTERVAL '2 days',   'przydzielona'),  -- BR-0005 zarezerwowany
- (4, 4, 3, NULL, NULL, CURRENT_TIMESTAMP - INTERVAL '20 days', 'anulowana');
+INSERT INTO rezerwacja (id_rezerwacja, id_uzytkownik, id_film, id_format, id_nosnik, data_rezerwacji, data_przydzielenia, status) VALUES
+ (1, 5, 2, 1,    NULL, CURRENT_TIMESTAMP - INTERVAL '1 day',   NULL,                                   'oczekujaca'),
+ (2, 6, 2, NULL, NULL, CURRENT_TIMESTAMP - INTERVAL '12 hours', NULL,                                   'oczekujaca'),
+ (3, 5, 5, 2,    11,   CURRENT_TIMESTAMP - INTERVAL '2 days',   CURRENT_TIMESTAMP - INTERVAL '2 hours', 'przydzielona'),  -- BR-0005 zarezerwowany, wygasa za 22 h
+ (4, 4, 3, NULL, NULL, CURRENT_TIMESTAMP - INTERVAL '20 days', NULL,                                   'anulowana');
 
--- Platnosci (przyjete przez pracownikow)
-INSERT INTO platnosc (id_wypozyczenie, id_kara, id_pracownik, kwota, metoda, data_platnosci) VALUES
- (5,    NULL, 1, 28.00, 'gotowka',       CURRENT_TIMESTAMP - INTERVAL '40 days'),
- (6,    NULL, 1, 30.00, 'karta',         CURRENT_TIMESTAMP - INTERVAL '30 days'),
- (NULL, 2,    2, 7.50,  'karta',         CURRENT_TIMESTAMP - INTERVAL '22 days'),
- (7,    NULL, 2, 36.00, 'przy_odbiorze', CURRENT_TIMESTAMP - INTERVAL '20 days'),
- (8,    NULL, 1, 12.00, 'gotowka',       CURRENT_TIMESTAMP - INTERVAL '15 days'),
- (1,    NULL, 1, 28.00, 'gotowka',       CURRENT_TIMESTAMP - INTERVAL '10 days'),
- (2,    NULL, 2, 32.00, 'przy_odbiorze', CURRENT_TIMESTAMP - INTERVAL '2 days');
+-- Platnosci na miejscu (przyjete przez pracownikow); punkt: przy odbiorze nosnika, kurier: pobranie
+INSERT INTO platnosc (id_wypozyczenie, id_kara, id_pracownik, kanal, kwota, metoda, data_platnosci) VALUES
+ (5,    NULL, 1, 'na_miejscu', 28.00, 'gotowka',       CURRENT_TIMESTAMP - INTERVAL '40 days'),
+ (6,    NULL, 1, 'na_miejscu', 30.00, 'karta',         CURRENT_TIMESTAMP - INTERVAL '30 days'),
+ (NULL, 2,    2, 'na_miejscu', 7.50,  'karta',         CURRENT_TIMESTAMP - INTERVAL '22 days'),
+ (7,    NULL, 2, 'na_miejscu', 36.00, 'przy_odbiorze', CURRENT_TIMESTAMP - INTERVAL '20 days'),
+ (8,    NULL, 1, 'na_miejscu', 12.00, 'gotowka',       CURRENT_TIMESTAMP - INTERVAL '15 days'),
+ (1,    NULL, 1, 'na_miejscu', 28.00, 'gotowka',       CURRENT_TIMESTAMP - INTERVAL '10 days'),
+ (4,    NULL, 2, 'na_miejscu', 42.00, 'karta',         CURRENT_TIMESTAMP - INTERVAL '12 days'),
+ (2,    NULL, 2, 'na_miejscu', 32.00, 'przy_odbiorze', CURRENT_TIMESTAMP - INTERVAL '2 days');
 
 -- Oceny
 INSERT INTO ocena (id_uzytkownik, id_film, ocena, recenzja) VALUES
@@ -154,4 +155,4 @@ SELECT setval(pg_get_serial_sequence('uzytkownik',   'id_uzytkownik'),   (SELECT
 SELECT setval(pg_get_serial_sequence('adres',        'id_adres'),        (SELECT MAX(id_adres)        FROM adres));
 SELECT setval(pg_get_serial_sequence('wypozyczenie', 'id_wypozyczenie'), (SELECT MAX(id_wypozyczenie) FROM wypozyczenie));
 SELECT setval(pg_get_serial_sequence('rezerwacja',   'id_rezerwacja'),   (SELECT MAX(id_rezerwacja)   FROM rezerwacja));
-SELECT setval(pg_get_serial_sequence('kara',         'id_kara'),         (SELECT MAX(id_kara)         FROM kara));
+SELECT setval(pg_get_serial_sequence('kara',         'id_kara'),         (SELECT MAX(id_kara)         FROM kara));

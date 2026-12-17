@@ -61,7 +61,7 @@ def edytuj_adres(id_adres: int, d: AdresIn, user: dict = Depends(require_klient)
 def usun_adres(id_adres: int, user: dict = Depends(require_klient),
                db: Session = Depends(get_db, scope="function")):
     """Miekkie usuniecie. Adres uzywany w niezakonczonym wypozyczeniu zostaje."""
-    if db.execute(text("""SELECT 1 FROM wypozyczenie WHERE id_adres = :a AND status <> 'zwrocono' LIMIT 1"""),
+    if db.execute(text("""SELECT 1 FROM wypozyczenie WHERE id_adres = :a AND status NOT IN ('zwrocono', 'anulowane') LIMIT 1"""),
                   {"a": id_adres}).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Adres jest uzywany w aktywnym wypozyczeniu")
     n = db.execute(text("""UPDATE adres SET is_active = false

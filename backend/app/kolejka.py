@@ -27,8 +27,10 @@ def zwolnij_nosnik(db: Session, id_nosnik: int, stan_techniczny: Optional[str] =
         FOR UPDATE OF r SKIP LOCKED"""), {"n": id_nosnik}).scalar()
 
     if id_rezerwacja is not None:
-        db.execute(text("UPDATE rezerwacja SET id_nosnik = :n, status = 'przydzielona' "
-                        "WHERE id_rezerwacja = :r"), {"n": id_nosnik, "r": id_rezerwacja})
+        # od data_przydzielenia klient ma settings.rezerwacja_godziny na zlozenie zamowienia
+        db.execute(text("UPDATE rezerwacja SET id_nosnik = :n, status = 'przydzielona', "
+                        "data_przydzielenia = CURRENT_TIMESTAMP WHERE id_rezerwacja = :r"),
+                   {"n": id_nosnik, "r": id_rezerwacja})
         nowy_status = "zarezerwowany"
     else:
         nowy_status = "dostepny"

@@ -127,11 +127,19 @@ CREATE TABLE wypozyczenie (
     id_nosnik         INT NOT NULL REFERENCES nosnik(id_nosnik),
     id_adres          INT REFERENCES adres(id_adres),
     sposob_odbioru    VARCHAR(10) NOT NULL CHECK (sposob_odbioru IN ('punkt', 'kurier')),
-    data_wypozyczenia DATE NOT NULL DEFAULT CURRENT_DATE,
-    termin_zwrotu     DATE NOT NULL,
+    -- kurier: 'online' (z gory, przed wysylka) albo 'przy_odbiorze' (pobranie); punkt: 'na_miejscu'
+    sposob_platnosci  VARCHAR(15) NOT NULL CHECK (sposob_platnosci IN ('online', 'przy_odbiorze', 'na_miejscu')),
+    liczba_dni        INT  NOT NULL CHECK (liczba_dni > 0),
+    -- dzien wydania nosnika klientowi; termin liczony od wydania (NULL dopoki nosnik nie jest u klienta)
+    data_wypozyczenia DATE,
+    termin_zwrotu     DATE,
     data_zwrotu       DATE,
-    status            VARCHAR(20) NOT NULL DEFAULT 'w_przygotowaniu'
-        CHECK (status IN ('w_przygotowaniu', 'wyslano', 'dostarczono', 'zwrocono')),
+    -- kurier: [oczekuje_na_platnosc ->] w_przygotowaniu -> wyslano -> dostarczono -> zwrocono
+    -- punkt:  w_przygotowaniu -> gotowe_do_odbioru -> odebrano -> zwrocono
+    -- przed wydaniem zamowienie moze zostac anulowane (klient, pracownik albo system po uplywie czasu)
+    status            VARCHAR(25) NOT NULL DEFAULT 'w_przygotowaniu'
+        CHECK (status IN ('oczekuje_na_platnosc', 'w_przygotowaniu', 'gotowe_do_odbioru', 'wyslano',
+                          'dostarczono', 'odebrano', 'zwrocono', 'anulowane')),
     cena_za_dobe      NUMERIC(10,2) NOT NULL CHECK (cena_za_dobe > 0),
     koszt_wypozyczenia NUMERIC(10,2) NOT NULL CHECK (koszt_wypozyczenia >= 0),
     koszt_dostawy     NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (koszt_dostawy >= 0),
@@ -140,13 +148,22 @@ CREATE TABLE wypozyczenie (
     CONSTRAINT chk_wyp_terminy  CHECK (termin_zwrotu > data_wypozyczenia),
     CONSTRAINT chk_wyp_zwrot    CHECK (data_zwrotu IS NULL OR data_zwrotu >= data_wypozyczenia),
     CONSTRAINT chk_wyp_adres    CHECK (sposob_odbioru <> 'kurier' OR id_adres IS NOT NULL),
-    CONSTRAINT chk_wyp_status   CHECK ((status = 'zwrocono') = (data_zwrotu IS NOT NULL))
+    CONSTRAINT chk_wyp_status   CHECK ((status = 'zwrocono') = (data_zwrotu IS NOT NULL)),
+    -- daty wydania i terminu sa ustawione dokladnie wtedy, gdy nosnik jest (albo byl) u klienta
+    CONSTRAINT chk_wyp_wydanie  CHECK ((status IN ('dostarczono', 'odebrano', 'zwrocono'))
+                                       = (data_wypozyczenia IS NOT NULL AND termin_zwrotu IS NOT NULL)),
+    CONSTRAINT chk_wyp_platnosc CHECK ((sposob_odbioru = 'punkt') = (sposob_platnosci = 'na_miejscu')),
+    CONSTRAINT chk_wyp_sciezka_kurier CHECK (sposob_odbioru = 'kurier'
+                                       OR status NOT IN ('oczekuje_na_platnosc', 'wyslano', 'dostarczono')),
+    CONSTRAINT chk_wyp_sciezka_punkt  CHECK (sposob_odbioru = 'punkt'
+                                       OR status NOT IN ('gotowe_do_odbioru', 'odebrano')),
+    CONSTRAINT chk_wyp_online   CHECK (status <> 'oczekuje_na_platnosc' OR sposob_platnosci = 'online')
 );
 COMMENT ON TABLE wypozyczenie IS 'Rejestr wypozyczen; cena zapisana w momencie zamowienia';
 
 -- jeden nosnik moze miec tylko jedno niezakonczone wypozyczenie
 CREATE UNIQUE INDEX uq_wypozyczenie_aktywne_nosnik
-    ON wypozyczenie (id_nosnik) WHERE status <> 'zwrocono';
+    ON wypozyczenie (id_nosnik) WHERE status NOT IN ('zwrocono', 'anulowane');
 
 CREATE TABLE rezerwacja (
     id_rezerwacja   SERIAL PRIMARY KEY,
@@ -155,11 +172,13 @@ CREATE TABLE rezerwacja (
     id_format       INT REFERENCES format(id_format), -- NULL = dowolny format
     id_nosnik       INT REFERENCES nosnik(id_nosnik), -- uzupelniane po przydzieleniu
     data_rezerwacji TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    data_przydzielenia TIMESTAMP,                   -- od tej chwili klient ma 24 h na zamowienie
     status          VARCHAR(20) NOT NULL DEFAULT 'oczekujaca'
-        CHECK (status IN ('oczekujaca', 'przydzielona', 'zrealizowana', 'anulowana')),
+        CHECK (status IN ('oczekujaca', 'przydzielona', 'zrealizowana', 'anulowana', 'wygasla')),
     created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT chk_rez_nosnik CHECK (status <> 'przydzielona' OR id_nosnik IS NOT NULL)
+    CONSTRAINT chk_rez_nosnik CHECK (status <> 'przydzielona'
+                                     OR (id_nosnik IS NOT NULL AND data_przydzielenia IS NOT NULL))
 );
 COMMENT ON TABLE rezerwacja IS 'Kolejka oczekujacych na film (opcjonalnie w danym formacie)';
 
@@ -183,15 +202,32 @@ CREATE TABLE platnosc (
     id_platnosc      SERIAL PRIMARY KEY,
     id_wypozyczenie  INT REFERENCES wypozyczenie(id_wypozyczenie),
     id_kara          INT REFERENCES kara(id_kara),
-    id_pracownik     INT NOT NULL REFERENCES uzytkownik(id_uzytkownik),
+    id_pracownik     INT REFERENCES uzytkownik(id_uzytkownik),   -- NULL dla platnosci online
+    -- kategoria: czego dotyczy platnosc (wyliczana z kluczy obcych, nie da sie jej ustawic niezgodnie)
+    typ              VARCHAR(15) GENERATED ALWAYS AS
+                         (CASE WHEN id_kara IS NULL THEN 'wypozyczenie' ELSE 'kara' END) STORED,
+    kanal            VARCHAR(12) NOT NULL CHECK (kanal IN ('online', 'na_miejscu')),
+    metoda           VARCHAR(20) NOT NULL,
     kwota            NUMERIC(10,2) NOT NULL CHECK (kwota > 0),
-    metoda           VARCHAR(20) NOT NULL CHECK (metoda IN ('gotowka', 'karta', 'przy_odbiorze')),
+    -- online: oczekujaca -> zrealizowana | nieudana; zrealizowana -> zwrocona (anulowanie zamowienia)
+    status           VARCHAR(12) NOT NULL DEFAULT 'zrealizowana'
+        CHECK (status IN ('oczekujaca', 'zrealizowana', 'nieudana', 'zwrocona')),
     data_platnosci   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     -- platnosc dotyczy dokladnie jednej rzeczy: wypozyczenia albo kary
-    CONSTRAINT chk_platnosc_cel CHECK (num_nonnulls(id_wypozyczenie, id_kara) = 1)
+    CONSTRAINT chk_platnosc_cel CHECK (num_nonnulls(id_wypozyczenie, id_kara) = 1),
+    -- online: BLIK / karta przez bramke, bez pracownika; na miejscu: przyjmuje pracownik, od razu zrealizowana
+    CONSTRAINT chk_platnosc_kanal CHECK (
+        (kanal = 'online'     AND metoda IN ('blik', 'karta_online') AND id_pracownik IS NULL)
+     OR (kanal = 'na_miejscu' AND metoda IN ('gotowka', 'karta', 'przy_odbiorze')
+                              AND id_pracownik IS NOT NULL AND status = 'zrealizowana'))
 );
-COMMENT ON TABLE platnosc IS 'Rejestr wplat przyjetych przez pracownika';
+COMMENT ON TABLE platnosc IS 'Rejestr wplat: online (bramka platnicza) i na miejscu (przyjete przez pracownika)';
+
+-- wypozyczenie i kara moga byc oplacone (skutecznie) tylko raz
+CREATE UNIQUE INDEX uq_platnosc_wypozyczenie ON platnosc (id_wypozyczenie) WHERE status = 'zrealizowana';
+CREATE UNIQUE INDEX uq_platnosc_kara         ON platnosc (id_kara)         WHERE status = 'zrealizowana';
 
 CREATE TABLE ocena (
     id_ocena       SERIAL PRIMARY KEY,
@@ -218,6 +254,7 @@ CREATE INDEX idx_wyp_uzytkownik      ON wypozyczenie (id_uzytkownik);
 CREATE INDEX idx_wyp_status_termin   ON wypozyczenie (status, termin_zwrotu);
 CREATE INDEX idx_rez_kolejka         ON rezerwacja (id_film, status, data_rezerwacji);
 CREATE INDEX idx_rez_nosnik          ON rezerwacja (id_nosnik);
+CREATE INDEX idx_rez_przydzielone    ON rezerwacja (data_przydzielenia) WHERE status = 'przydzielona';
 CREATE INDEX idx_platnosc_wyp        ON platnosc (id_wypozyczenie);
 CREATE INDEX idx_platnosc_kara       ON platnosc (id_kara);
 CREATE INDEX idx_platnosc_data       ON platnosc (data_platnosci);
@@ -243,8 +280,10 @@ $$;
 -- Zamowienia do przygotowania / wyslania (panel pracownika)
 CREATE VIEW v_zamowienia_do_przygotowania AS
 SELECT w.id_wypozyczenie,
-       w.data_wypozyczenia,
+       w.created_at::date AS data_zamowienia,
        w.sposob_odbioru,
+       w.sposob_platnosci,
+       w.liczba_dni,
        f.tytul,
        fo.nazwa AS format,
        n.numer_inwentarzowy,
@@ -275,19 +314,21 @@ JOIN film f        ON f.id_film = n.id_film
 JOIN format fo     ON fo.id_format = n.id_format
 JOIN uzytkownik u  ON u.id_uzytkownik = w.id_uzytkownik
 JOIN osoba o       ON o.id_osoba = u.id_osoba
-WHERE w.status IN ('wyslano', 'dostarczono')
+WHERE w.status IN ('dostarczono', 'odebrano')
   AND w.termin_zwrotu < CURRENT_DATE;
 
--- sprzedaz: miesiac x metoda platnosci
+-- sprzedaz: miesiac x kanal x metoda platnosci (tylko platnosci skuteczne, bez zwroconych)
 CREATE VIEW v_sprzedaz_miesieczna AS
 SELECT date_trunc('month', p.data_platnosci)::date AS miesiac,
+       p.kanal,
        p.metoda,
        COUNT(*)      AS liczba_platnosci,
        SUM(p.kwota)  AS suma
 FROM platnosc p
-GROUP BY date_trunc('month', p.data_platnosci), p.metoda
+WHERE p.status = 'zrealizowana'
+GROUP BY date_trunc('month', p.data_platnosci), p.kanal, p.metoda
 HAVING SUM(p.kwota) > 0
-ORDER BY miesiac DESC, p.metoda;
+ORDER BY miesiac DESC, p.kanal, p.metoda;
 
 -- dostepnosc filmow w podziale na formaty
 CREATE VIEW v_dostepnosc_filmow AS
@@ -329,11 +370,11 @@ BEGIN
     FROM wypozyczenie w
     JOIN nosnik n ON n.id_nosnik = w.id_nosnik
     JOIN format f ON f.id_format = n.id_format
-    WHERE w.status IN ('wyslano', 'dostarczono')
+    WHERE w.status IN ('dostarczono', 'odebrano')
       AND w.termin_zwrotu < CURRENT_DATE
     ON CONFLICT (id_wypozyczenie) DO UPDATE
         SET liczba_dni_zwloki = EXCLUDED.liczba_dni_zwloki,
             kwota             = EXCLUDED.kwota
         WHERE kara.status = 'naliczona';
 END;
-$$;
+$$;

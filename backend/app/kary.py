@@ -7,7 +7,7 @@ from .security import require_klient, require_pracownik
 
 router = APIRouter(tags=["kary"])
 
-# T5: naliczanie kar. Dla kazdego wypozyczenia po terminie tworzy kare albo
+# T5: naliczanie kar. Dla kazdego wypozyczenia po terminie (nosnik wydany klientowi) tworzy kare albo
 # aktualizuje kwote kary juz naliczonej. Kary oplacone i umorzone nie sa zmieniane.
 # Wiersz bez zmiany liczby dni nie jest przepisywany (idempotentne wywolania).
 # (xmax = 0) odroznia wiersz nowo wstawiony od zaktualizowanego.
@@ -20,7 +20,7 @@ SELECT w.id_wypozyczenie,
 FROM wypozyczenie w
 JOIN nosnik n ON n.id_nosnik = w.id_nosnik
 JOIN format f ON f.id_format = n.id_format
-WHERE w.status IN ('wyslano', 'dostarczono')
+WHERE w.status IN ('dostarczono', 'odebrano')
   AND w.termin_zwrotu < CURRENT_DATE
 ON CONFLICT (id_wypozyczenie) DO UPDATE
     SET liczba_dni_zwloki = EXCLUDED.liczba_dni_zwloki, kwota = EXCLUDED.kwota
